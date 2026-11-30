@@ -1084,7 +1084,27 @@ body.mini :is(#app,#pipapp) #board{top:50%}body.mini :is(#app,#pipapp) #pot{top:
 /* ================= ONLINE: sala com amigos (só aparece quando o jogo é servido pelo server.js) ================= */
 #online{position:fixed;inset:0;z-index:95;background:rgba(3,8,6,.88);display:flex;align-items:flex-start;justify-content:center;padding:24px 14px;overflow:auto}
 .onl{position:relative;width:100%;max-width:440px;background:#0c1c16;color:#eef4ef;border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:22px 20px 18px;box-shadow:0 0 0 3px #d9b24c,0 20px 60px #000;text-align:left}
-#online.gate{z-index:150;background:radial-gradient(ellipse at 50% 30%,#2a4a7c,#080d17 70%);align-items:center}
+#online.gate{z-index:150;background:radial-gradient(ellipse at 50% 30%,#2a4a7c,#080d17 70%)}
+#online.gate{overflow-x:hidden}
+#online.gate>*{margin:auto}
+.cad{width:100%;max-width:760px}
+.cad .ct-page{text-align:left}
+.cad .ct-f{margin-bottom:9px}
+.cad .ct-page input,.cad .ct-page select{display:block;width:100%;background:transparent;border:0;border-bottom:1px dotted #7a6f52;border-radius:0;color:#2a2416;font:700 15px "Courier New",ui-monospace,monospace;padding:2px 0;min-height:26px;outline:0}
+.cad .ct-page input:focus,.cad .ct-page select:focus{border-bottom:2px solid #1d3f7a}
+.cad .ct-page input::placeholder{color:#a39877;font-weight:400}
+.cad-err{color:#b3261e;font:700 12.5px system-ui,sans-serif;margin:6px 0}
+.cad-btns{display:flex;gap:10px;flex-wrap:wrap}.cad-btns .btn{flex:1 1 200px}
+.cad.anim .ctps{animation:cadIn .5s cubic-bezier(.2,.9,.3,1.2) both}
+.cad.anim .ct-page{transform-origin:left center;animation:cadOpen .6s .45s ease-out both}
+.cad.anim .ct-page .ct-f,.cad.anim .ct-fake{animation:cadF .35s both}
+.cad.anim .cad-btns{animation:cadF .4s 1.6s both}
+.cad .ct-stamp.hit{animation:cadStamp .45s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes cadIn{from{opacity:0;transform:translateY(40px) scale(.8) rotate(-4deg)}to{opacity:1;transform:none}}
+@keyframes cadOpen{from{transform:perspective(1200px) rotateY(-88deg);opacity:.2}to{transform:perspective(1200px) rotateY(0);opacity:1}}
+@keyframes cadF{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cadStamp{from{opacity:0;transform:rotate(-12deg) scale(3)}to{opacity:.85;transform:rotate(-12deg) scale(1)}}
+@media (prefers-reduced-motion:reduce){.cad.anim .ctps,.cad.anim .ct-page,.cad.anim .ct-f,.cad.anim .ct-fake,.cad.anim .cad-btns,.cad .ct-stamp.hit{animation:none}}
 #online.gate .logo{position:static;transform:none;opacity:1;font-size:30px;justify-content:center;margin:0 0 16px}
 .seat.empty{display:none}
 .onl h2{margin:0 0 4px;font-size:21px;color:#eef4ef}
@@ -3270,9 +3290,12 @@ if (typeof document !== 'undefined') (function () {
     try { fetch(ON.base + '/api/conta/save', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: ACC.session, profile: Platform.P }) }); } catch (e) { /* aba já fechando */ }
   });
   function accSubmit(kind) {
-    const nick = $('ac-nick').value.trim(), pass = $('ac-pass').value;
+    const nick = $('ac-nick').value.trim(), pass = $('ac-pass').value, cad = ON.gate === 'cad';
+    if (cad) ON.cad = { nick, pass, nome: $('cd-nome').value.trim(), dept: $('cd-dept').value, funcao: $('cd-funcao').value.trim() }; // guarda o que foi digitado: a tela é redesenhada
     if (nick.length < 2) { ON.err = 'Informe o nome da empresa, com pelo menos 2 letras.'; return renderOnline(); }
     if (pass.length < 4) { ON.err = 'A senha precisa ter pelo menos 4 caracteres.'; return renderOnline(); }
+    if (cad && ON.cad.nome.length < 2) { ON.err = 'Preencha o nome do colaborador.'; return renderOnline(); }
+    if (cad) { const P = Platform.P, c = ON.cad; P.nick = nick; P.nome = c.nome; P.funcao = c.funcao; if (SETORES.some(s => s.name === c.dept)) P.dept = c.dept; } // a carteira preenchida vai junto no cadastro
     ON.busy = true; ON.err = ''; ON.nickTry = nick; renderOnline();
     onApi('conta/' + kind, kind === 'register' ? { nick, pass, profile: Platform.P } : { nick, pass }).then(r => {
       ON.busy = false;
@@ -3281,7 +3304,12 @@ if (typeof document !== 'undefined') (function () {
       if (r.profile) accApply(r.profile); // conta que já existia: vale o que está no servidor
       else { Platform.P.nick = r.nick; Platform.save(); } // empresa nova: o nome dela é o nome na mesa
       UI.msg = kind === 'register' ? 'Empresa cadastrada. Suas fichas e compras ficam guardadas no servidor.' : 'Bem-vindo de volta, ' + r.nick + '. Seu progresso foi carregado do servidor.';
-      gateDone();
+      ON.cad = null;
+      const page = cad && $('online').querySelector('.ct-page');
+      if (!page) return gateDone();
+      ON.busy = true; // carimbo de admitido antes de abrir o lobby
+      const st = document.createElement('div'); st.className = 'ct-stamp hit'; st.textContent = 'ADMITIDO'; page.appendChild(st); sfx('coin');
+      setTimeout(() => { ON.busy = false; gateDone(); }, 1100);
     });
   }
   /* tela inicial: com o servidor no ar, só passa quem entrar com a empresa (ou cadastrar uma) */
@@ -3313,11 +3341,26 @@ if (typeof document !== 'undefined') (function () {
       if (ON.gate === 'wait') box.innerHTML = '<div class="onl">' + logo + '<p style="text-align:center;margin:0">Conectando ao servidor…</p></div>';
       else if (ON.gate === 'down') box.innerHTML = '<div class="onl">' + logo + '<h2>Servidor fora do ar</h2><p>Não deu para falar com o servidor do jogo. Sem ele não há login, salas nem fichas guardadas.</p>' +
         '<button class="btn raise" data-on="retry">Tentar de novo</button><div class="onl-or">ou</div><button class="btn call" data-on="offline">Jogar sem conta, só contra os bots</button></div>';
-      else box.innerHTML = '<div class="onl">' + logo + '<h2>Entrar</h2><p>Entre com a sua empresa. É o nome dela que aparece na mesa e nas salas. Primeira vez? Preencha os dois campos e cadastre.</p>' + err +
+      else if (ON.gate === 'cad') { // cadastro: a carteira de trabalho abre para preencher
+        const c = ON.cad || {}, anim = ON.cadAnim; ON.cadAnim = false; let k = 0;
+        const fld = (l, inner) => '<div class="ct-f"' + (anim ? ' style="animation-delay:' + (1 + 0.1 * k++).toFixed(1) + 's"' : '') + '><label>' + l + '</label>' + inner + '</div>';
+        box.innerHTML = '<div class="cad' + (anim ? ' anim' : '') + '"><div class="ctps"><div class="ct-cover"><div class="seal">♠</div><h3>CARTEIRA DE<br>TRABALHO</h3><small>POKER OFFICE · DEPARTAMENTO DE JOGATINA</small></div>' +
+          '<div class="ct-page">' +
+          fld('Empresa (é o nome que aparece na mesa e nas salas)', '<input id="ac-nick" maxlength="16" autocomplete="username" value="' + esc(c.nick || '') + '" placeholder="Ex.: Transp. Silva">') +
+          fld('Senha (pelo menos 4 caracteres)', '<input id="ac-pass" type="password" maxlength="72" autocomplete="new-password" value="' + esc(c.pass || '') + '">') +
+          fld('Nome do colaborador', '<input id="cd-nome" maxlength="40" value="' + esc(c.nome || '') + '" placeholder="Como está no crachá">') +
+          '<div class="ct-grid">' + fld('Departamento', '<select id="cd-dept">' + SETORES.map(d => '<option' + (d.name === (c.dept || 'RH') ? ' selected' : '') + '>' + d.name + '</option>').join('') + '</select>') +
+          fld('Função', '<input id="cd-funcao" maxlength="28" value="' + esc(c.funcao || '') + '" placeholder="Ex.: Motorista">') + '</div>' +
+          (ON.err ? '<div class="cad-err">' + esc(ON.err) + '</div>' : '') +
+          '<div class="ct-fake"' + (anim ? ' style="animation-delay:1.5s"' : '') + '>Documento fictício do jogo, sem valor legal.</div></div></div>' +
+          '<div class="cad-btns"><button class="btn raise" data-on="register"' + (ON.busy ? ' disabled' : '') + '>Assinar a carteira e entrar</button><button class="btn call" data-on="back"' + (ON.busy ? ' disabled' : '') + '>Voltar para o login</button></div></div>';
+        if (anim) setTimeout(() => { const f = $('ac-nick'); if (f && ON.gate === 'cad') (f.value ? $('ac-pass') : f).focus({ preventScroll: true }); }, 1100);
+      }
+      else box.innerHTML = '<div class="onl">' + logo + '<h2>Entrar</h2><p>Entre com a sua empresa. É o nome dela que aparece na mesa e nas salas. Primeira vez? Clique em Cadastrar empresa.</p>' + err +
         '<label>Nome da empresa<input id="ac-nick" maxlength="16" autocomplete="username" value="' + esc(ON.nickTry || '') + '" placeholder="Ex.: Transportes Silva"></label>' +
         '<label>Senha<input id="ac-pass" type="password" maxlength="72" autocomplete="current-password" placeholder="Pelo menos 4 caracteres"></label>' +
         '<button class="btn raise" data-on="login"' + (ON.busy ? ' disabled' : '') + '>Entrar</button>' +
-        '<div class="onl-or">ainda não tem cadastro?</div><button class="btn call" data-on="register"' + (ON.busy ? ' disabled' : '') + '>Cadastrar empresa</button></div>';
+        '<div class="onl-or">ainda não tem cadastro?</div><button class="btn call" data-on="cad"' + (ON.busy ? ' disabled' : '') + '>Cadastrar empresa</button></div>';
       return;
     }
     if (ON.ranked) { // fila do departamento
@@ -3451,6 +3494,8 @@ if (typeof document !== 'undefined') (function () {
     if (a === 'cancel') { refundActive('Desistiu da fila: buy-in devolvido'); onlineLeave(); UI.msg = 'Você saiu da fila e o buy-in voltou para a sua conta.'; if (!$('lobby').hidden) renderLobby(); return; }
     if (a === 'register' || a === 'login') return accSubmit(a);
     if (a === 'retry') return gateConnect();
+    if (a === 'cad') { ON.cad = { nick: $('ac-nick').value.trim(), pass: $('ac-pass').value }; ON.cadAnim = true; return gateShow('cad'); }
+    if (a === 'back') { ON.nickTry = $('ac-nick').value.trim(); return gateShow('form'); }
     if (a === 'offline') { ON.ok = false; return gateDone(); }
     if (a === 'logout') { // salva o que faltava, encerra a sessão e zera o perfil deste aparelho para a próxima empresa não herdar as fichas
       const s = ACC.session; if (ON.room) onlineLeave();
@@ -3479,7 +3524,7 @@ if (typeof document !== 'undefined') (function () {
   $('online').addEventListener('change', e => { if (e.target.id === 'on-stack') ON.stack = Number(e.target.value); else if (e.target.id === 'on-hpl') ON.hpl = Number(e.target.value); });
   $('online').addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'on-code') { e.preventDefault(); $('online').querySelector('[data-on=join]').click(); }
-    else if (e.key === 'Enter' && e.target.id === 'ac-pass') { e.preventDefault(); $('online').querySelector('[data-on=login]').click(); }
+    else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && (e.target.id === 'ac-pass' || ON.gate === 'cad')) { e.preventDefault(); const b = $('online').querySelector(ON.gate === 'cad' ? '[data-on=register]' : '[data-on=login]'); if (b) b.click(); }
     e.stopPropagation();
   });
   if (ON.base || location.protocol === 'http:' || location.protocol === 'https:') { // página aberta direto do arquivo, sem endereço de servidor: segue só contra os bots
