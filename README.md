@@ -2,7 +2,7 @@
 
 Texas Hold'em de escritório, em um único arquivo HTML. Você joga Sit & Go de 4 lugares contra 3 bots, em "departamentos" com buy-ins diferentes, com fichas de brincadeira.
 
-**É uma demonstração.** Não há dinheiro real, pagamento real, servidor nem multijogador. As fichas não podem ser sacadas, os pacotes com preço em R$ são creditados de graça (`PaymentGateway.mode = 'demo'`), e mesas ao vivo, rankings, clubes e empresas são simulados.
+**É uma demonstração.** Não há dinheiro real nem pagamento real. As fichas não podem ser sacadas, os pacotes com preço em R$ são creditados de graça (`PaymentGateway.mode = 'demo'`), e mesas ao vivo, rankings, clubes e empresas são simulados.
 
 ## Como rodar
 
@@ -13,6 +13,18 @@ Para rodar os testes embutidos, abra o console do navegador e execute:
 ```js
 runTests()
 ```
+
+## Jogar online com amigos
+
+O `server.js` é um servidor de salas sem dependências (só Node.js). Com ele rodando, até 4 pessoas jogam na mesma mesa, e os lugares vagos ficam com os bots.
+
+```
+node server.js
+```
+
+Abra `http://localhost:3000`, clique em **Jogar com amigos**, crie uma sala e passe o código. O passo a passo para deixar um PC como servidor e abrir para a internet está em [SERVIDOR.md](SERVIDOR.md).
+
+Aberto direto pelo arquivo ou em hospedagem estática (Netlify, GitHub Pages), o jogo funciona só contra os bots.
 
 ## O que tem
 
@@ -36,11 +48,20 @@ Tudo está em `index.html`: CSS, HTML e um único `<script>`.
 
 O estado da partida fica em um único objeto global `G`; a interface é redesenhada a partir dele.
 
+Arquivos do modo online:
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `server.js` | Servidor de salas. Lê o motor direto do `index.html`, então as regras são as mesmas |
+| `test-online.js` | Teste automático do servidor (`node test-online.js`) |
+| `iniciar-servidor.bat` | Atalho para ligar o servidor no Windows |
+| `SERVIDOR.md` | Guia de instalação e de abertura para a internet |
+
 ## Dados e privacidade
 
 - O perfil é salvo só no navegador, em `localStorage` (chave `pokerOffice.v1`), sem criptografia.
 - Câmera e microfone são usados apenas para prévia local; nada é transmitido.
-- O jogo não faz nenhuma requisição de rede. Os logins com Google e Facebook só carregam os SDKs oficiais se `GOOGLE_CLIENT_ID` e `FACEBOOK_APP_ID` forem preenchidos no código; os dois vêm vazios.
+- Contra os bots, o jogo não faz nenhuma requisição de rede. Em sala online, ele conversa só com o servidor de onde foi aberto, enviando o apelido e as jogadas. Os logins com Google e Facebook só carregam os SDKs oficiais se `GOOGLE_CLIENT_ID` e `FACEBOOK_APP_ID` forem preenchidos no código; os dois vêm vazios.
 - A verificação de e-mail corporativo é cosmética: o código aparece na própria tela.
 
 ## Limitações conhecidas

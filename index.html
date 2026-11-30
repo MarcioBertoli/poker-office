@@ -1081,6 +1081,30 @@ html[data-theme=light] body.mini{color:#162033}
   #app #table{height:calc(100% - 110px)}
 }
 body.mini :is(#app,#pipapp) #board{top:50%}body.mini :is(#app,#pipapp) #pot{top:calc(50% + var(--card)*.7 + 4px)}
+/* ================= ONLINE: sala com amigos (só aparece quando o jogo é servido pelo server.js) ================= */
+#online{position:fixed;inset:0;z-index:95;background:rgba(3,8,6,.88);display:flex;align-items:flex-start;justify-content:center;padding:24px 14px;overflow:auto}
+.onl{position:relative;width:100%;max-width:440px;background:#0c1c16;color:#eef4ef;border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:22px 20px 18px;box-shadow:0 0 0 3px #d9b24c,0 20px 60px #000;text-align:left}
+.onl h2{margin:0 0 4px;font-size:21px;color:#eef4ef}
+.onl p{margin:0 0 14px;color:#c6d6cc;font-size:13.5px;line-height:1.5}
+.onl label{display:block;font-size:12px;font-weight:700;color:#93a89c;margin:0 0 12px}
+.onl input,.onl select{display:block;width:100%;margin-top:4px;background:#06100c;border:1px solid rgba(255,255,255,.18);border-radius:9px;color:#eef4ef;font:inherit;font-weight:600;padding:9px 10px;text-align:left}
+.onl .btn{width:100%;margin-top:4px}
+.onl .onl-x{position:absolute;right:12px;top:12px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#eef4ef;font-size:17px;line-height:1}
+.onl .onl-or{display:flex;align-items:center;gap:10px;margin:16px 0 12px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#93a89c}
+.onl .onl-or::before,.onl .onl-or::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.14)}
+.onl .onl-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.onl .onl-row .btn{width:auto;margin:0 0 12px;padding:10px 18px}
+.onl .onl-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:34px;font-weight:800;letter-spacing:.2em;color:#f2c94c;text-align:center;margin:6px 0 2px}
+.onl .onl-link{font-size:12px;color:#93a89c;text-align:center;word-break:break-all;margin-bottom:14px}
+.onl ul{list-style:none;margin:0 0 14px;padding:0}
+.onl li{display:flex;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.1);font-weight:700}
+.onl li i{width:9px;height:9px;border-radius:50%;background:#3ddc84;flex:none}
+.onl li i.off{background:#6b7a72}
+.onl li small{margin-left:auto;color:#93a89c;font-weight:500}
+.onl li.bot{color:#93a89c;font-weight:500}.onl li.bot i{background:transparent;box-shadow:inset 0 0 0 1px #6b7a72}
+.onl .onl-cfg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.onl .onl-err{background:rgba(229,72,77,.18);border:1px solid rgba(229,72,77,.6);border-radius:10px;padding:8px 11px;font-size:13px;margin-bottom:12px}
+.onl .onl-sec{background:none;border:0;color:#93a89c;font-size:13px;text-decoration:underline;width:100%;margin-top:12px;padding:6px}
 </style>
 </head>
 <body>
@@ -1138,6 +1162,7 @@ body.mini :is(#app,#pipapp) #board{top:50%}body.mini :is(#app,#pipapp) #pot{top:
     <button class="btn raise" id="help-x" style="width:100%">Entendi</button>
   </div>
 </div>
+<div id="online" hidden></div>
 <div id="pre" hidden>
   <div class="ov">
     <h2 id="pre-title" style="font-size:22px"></h2>
@@ -2414,7 +2439,7 @@ if (typeof document !== 'undefined') (function () {
       mi('voice', 'Voz do dealer: ' + (P.voice === false ? 'desligada' : 'ligada') + ' <kbd>V</kbd>') + mi('dl', 'Dealer: ' + DL.name + ' (trocar)') +
       mi('m-cam', 'Câmera: ' + (UI.stream ? 'ligada' : 'desligada')) + mi('m-mic', 'Microfone: ' + (UI.mic ? 'no ar' : 'desligado') + ' <kbd>L</kbd>') +
       '<div class="tm-i">Teclado: F fold · C check/call · R valor · 1 a 5 tamanhos · A all-in · Enter confirma · T caixinha</div>' +
-      '<button id="leave"' + (UI.leaving ? ' class="warn"' : '') + '>' + (UI.leaving ? 'Confirmar: pedir demissão da mesa (perde o buy-in)' : 'Sair da mesa') + '</button></div>';
+      '<button id="leave"' + (UI.leaving ? ' class="warn"' : '') + '>' + (UI.leaving ? (UI.online ? 'Confirmar: sair da sala online' : 'Confirmar: pedir demissão da mesa (perde o buy-in)') : 'Sair da mesa') + '</button></div>';
   }
   /* ---------- sons (sintetizados, sem arquivos), confete e pequenos impulsos visuais ---------- */
   let AC = null;
@@ -2550,7 +2575,7 @@ if (typeof document !== 'undefined') (function () {
   const pick = (arr, h) => arr[h % arr.length];
   function avatarHTML(p, i) {
     const ini = p.name.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-    return '<div class="tile" title="Bot · ' + esc((UI.botCo && UI.botCo[i]) || BOT_ROLE[p.name] || p.style) + '"><span class="uav fill bot">' + esc(ini) + '</span></div>';
+    return '<div class="tile" title="' + (p.remote ? 'Jogador online' : 'Bot · ' + esc((UI.botCo && UI.botCo[i]) || BOT_ROLE[p.name] || p.style)) + '"><span class="uav fill bot">' + esc(ini) + '</span></div>';
   }
   const AVATARS = [['tubarao', '🦈', '#1d4e89', '#0b1f3a'], ['raposa', '🦊', '#b3541e', '#4a1d06'], ['leao', '🦁', '#b8862b', '#4d3408'], ['panda', '🐼', '#3a506b', '#141c2b'], ['coruja', '🦉', '#5b3a8c', '#22123d'], ['sapo', '🐸', '#1f7a4d', '#0a2f1d'],
     ['oculos', '😎', '#0e7490', '#083344'], ['cowboy', '🤠', '#8a3b12', '#3d1a08'], ['executiva', '👩‍💼', '#9d2c5a', '#3d0f23'], ['executivo', '👨‍💼', '#274690', '#111d40'], ['robo', '🤖', '#475569', '#111827'], ['cafe', '☕', '#6b4423', '#2a1a0c']];
@@ -2854,7 +2879,7 @@ if (typeof document !== 'undefined') (function () {
     }
     m = t.match(/^(.*?): (Fold|Check|Call|Bet|Raise para|All-in) ?([\d.]*)$/); if (!m) return '';
     const p = G.players.find(x => x.name === m[1]);
-    if (p && !p.human && m[2] !== 'Check' && Math.random() < 0.3) seatSay(p.id, pick(CHAT[p.style][m[2] === 'Fold' ? 'fold' : m[2] === 'Call' ? 'call' : 'raise'], Math.floor(Math.random() * 9)));
+    if (p && !p.human && !p.remote && m[2] !== 'Check' && Math.random() < 0.3) seatSay(p.id, pick(CHAT[p.style][m[2] === 'Fold' ? 'fold' : m[2] === 'Call' ? 'call' : 'raise'], Math.floor(Math.random() * 9)));
     const usable = arr => (m[3] ? arr : arr.filter(x => x.indexOf('{v}') < 0));
     const own = SAY.byStyle && p ? usable((SAY.byStyle[p.human ? 'human' : p.style] || {})[m[2]] || []) : [];
     if (own.length && Math.random() < 0.45) return fill(any(own, 'own' + (p.human ? 'human' : p.style) + m[2]), m[1], m[3]);
@@ -2881,7 +2906,7 @@ if (typeof document !== 'undefined') (function () {
       else if (G.players.some(p => p.hand && !won.has(p.id) && scoreCat(p.hand.score) >= 2)) extra = ' ' + any(SAY.badbeat);
     }
     dealerSay(parts.map(x => x.s).join(' ') + extra);
-    if (G.phase === 'showdown' && G.results) G.results[0].winners.forEach(w => { const p = G.players[w.i]; if (!p.human && Math.random() < 0.6) seatSay(w.i, pick(CHAT[p.style].win, Math.floor(Math.random() * 9))); });
+    if (G.phase === 'showdown' && G.results) G.results[0].winners.forEach(w => { const p = G.players[w.i]; if (!p.human && !p.remote && Math.random() < 0.6) seatSay(w.i, pick(CHAT[p.style].win, Math.floor(Math.random() * 9))); });
   }
   function aimCards() { // cartas novas saem do baralho do dealer
     const list = $('table').querySelectorAll('.card.deal'); if (!list.length) return;
@@ -2967,7 +2992,7 @@ if (typeof document !== 'undefined') (function () {
       const me = G.players[0]; let tip = '';
       if (me.won > 0 && UI.tipped !== G.handNo && !G.gameOver) {
         const opts = [...new Set([G.bb, round5(Math.max(2 * G.bb, me.won * 0.05))])].filter(a => a <= me.won && a < me.stack);
-        if (opts.length) tip = '<div class="tiprow">' + SAY.tipAsk + ' ' + opts.map(a => '<button class="sbtn" data-tip="' + a + '">' + fmt(a) + ' fichas</button>').join('') + '</div>';
+        if (opts.length && !UI.online) tip ='<div class="tiprow">' + SAY.tipAsk + ' ' + opts.map(a => '<button class="sbtn" data-tip="' + a + '">' + fmt(a) + ' fichas</button>').join('') + '</div>';
       } else if (UI.tipped === G.handNo) tip = '<div class="tiprow">' + SAY.tipDone + '</div>';
       el.innerHTML = '<div class="results">' + rows + '</div>' + tip + '<button class="btn next" data-act="next">' +
         (G.gameOver ? 'Ver resultado' : 'Próxima mão') + '<span id="next-cd"></span> <kbd style="border-color:rgba(0,0,0,.4)">Enter</kbd></button>' +
@@ -3089,9 +3114,9 @@ if (typeof document !== 'undefined') (function () {
     if (G.phase === 'showdown' && UI.counted !== G.handNo) { // registra a mão na plataforma (uma única vez)
       UI.counted = G.handNo;
       const h = G.players[0], sd = !G.results[0].uncontested;
-      Platform.handEnd({ won: h.won > 0, amount: h.won, cat: h.won > 0 && sd && h.hand ? scoreCat(h.hand.score) : -1 });
+      if (!UI.online) Platform.handEnd({ won: h.won > 0, amount: h.won, cat: h.won > 0 && sd && h.hand ? scoreCat(h.hand.score) : -1 }); // sala online não mexe na conta salário
       if (h.won > 0) { UI.streak++; UI.cele = h.won >= 20 * G.bb ? 'big' : 'win'; } else { UI.streak = 0; if (sd && h.hand) UI.cele = 'lose'; }
-      if (G.gameOver) UI.res = Platform.settle(G.gameOver === 'win' ? 1 : G.players.slice(1).filter(p => p.stack > 0).length + 1);
+      if (G.gameOver && !UI.online) UI.res = Platform.settle(G.gameOver === 'win' ? 1 : G.players.slice(1).filter(p => p.stack > 0).length + 1);
     }
     render(); playFx(); aimCards(); narrate();
     if (UI.cele) { // ganhou o pote: confete, brilho e fanfarra
@@ -3101,11 +3126,13 @@ if (typeof document !== 'undefined') (function () {
     if (G.phase === 'betting') {
       const i = G.toAct;
       if (G.players[i].human) { sfx('turn'); UI.turnLeft = TURN_SECS + 1; turnTick(); return; } // aguarda o humano, com tempo contado
+      if (UI.online) return; // sala online: bots e demais jogadores são conduzidos pelo servidor
       const h = G.players[0], watching = !h.folded && !h.out;
       const delay = 800 + Math.random() * (watching ? 1200 : 300); // bots "pensam" de 0,8 a 2 s
       const t0 = Date.now(), action = botDecide(makeView(i));
       UI.timer = later(() => { applyAction(i, action); tick(); }, Math.max(0, delay - (Date.now() - t0)));
     } else if (G.phase === 'deal') {
+      if (UI.online) return;
       UI.timer = later(() => { advanceStreet(); tick(); }, G.runout ? 1400 : 850);
     } else if (G.phase === 'showdown') {
       if (UI.autoHand !== G.handNo) { UI.autoHand = G.handNo; UI.autoLeft = G.results[0].uncontested ? 4 : 7; }
@@ -3131,8 +3158,9 @@ if (typeof document !== 'undefined') (function () {
     if (type === 'raise') {
       if (!L.canRaise) return;
       setRaise($('rn').value);
+      if (UI.online) return onlineAct('raise', UI.raiseTo);
       applyAction(0, { type: 'raise', amount: UI.raiseTo });
-    } else applyAction(0, { type });
+    } else { if (UI.online) return onlineAct(type, 0); applyAction(0, { type }); }
     tick();
   }
   function autoShow() { const el = $('next-cd'); if (el && UI.autoLeft > 0) el.textContent = ' (' + UI.autoLeft + ')'; }
@@ -3144,6 +3172,7 @@ if (typeof document !== 'undefined') (function () {
   function nextHand() {
     clr(UI.auto); UI.auto = null; UI.autoHand = 0;
     if (G.phase !== 'showdown') return;
+    if (UI.online) { if (G.gameOver) { ON.done = true; showOverlay(); } return; } // a próxima mão vem do servidor
     if (G.gameOver) { showOverlay(); return; }
     beginHand();
   }
@@ -3160,6 +3189,7 @@ if (typeof document !== 'undefined') (function () {
       line('Imposto retido', '0 (prometi)') + '<tr class="tot"><td>Líquido na conta salário</td><td class="' + (net >= 0 ? 'pos' : 'neg') + '">' + (net >= 0 ? '+' : '−') + fmt(Math.abs(net)) + '</td></tr></table>';
     $('ov-badges').textContent = Platform.fresh.length ? 'Nova conquista: ' + Platform.fresh.join(', ') : ''; Platform.fresh = [];
     $('ov-again').textContent = 'Jogar de novo' + (UI.table && UI.table.buy ? ' (' + fmt(UI.table.buy + UI.table.fee) + ' fichas)' : '');
+    if (UI.online) $('ov-again').textContent = 'Voltar para a sala';
     $('overlay').hidden = false; $('ov-btn').focus();
     if (win) { sfx('win'); confetti($('juice'), 110); } else sfx('lose');
   }
@@ -3177,12 +3207,141 @@ if (typeof document !== 'undefined') (function () {
   function leaveTable() {
     if (!UI.leaving) { UI.leaving = true; renderInfo(); return; }
     clr(UI.timer);
+    if (UI.online) { onlineLeave(); UI.msg = 'Você saiu da sala online.'; showLobby(); return; }
     if (Platform.P.active) Platform.settle(SEATS.length);
     UI.msg = 'Você saiu do departamento ' + UI.table.name + '.'; showLobby();
   }
 
+  /* ---------- online: sala com amigos. O servidor (server.js) roda a partida; aqui só se desenha a visão recebida e se envia a jogada ---------- */
+  const ON = { ok: false, room: null, token: null, es: null, info: null, err: '', busy: false, gameId: -1, done: false, hand: -1, code: '', stack: 1000, hpl: 5 };
+  const onApi = (name, body) => fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(r => r.json()).catch(() => ({ ok: false, msg: 'Sem conexão com o servidor.' }));
+  function onlineOpen(code) { ON.err = ''; if (code) ON.code = code; $('online').hidden = false; renderOnline(); }
+  function renderOnline() {
+    const box = $('online'), inf = ON.info, err = ON.err ? '<div class="onl-err">' + esc(ON.err) + '</div>' : '';
+    if (!ON.room || !inf) {
+      const nick = Platform.P.nick === 'Jogador' ? '' : Platform.P.nick;
+      box.innerHTML = '<div class="onl"><button class="onl-x" data-on="x" aria-label="Fechar">×</button><h2>Jogar com amigos</h2>' +
+        '<p>Crie uma sala e passe o código para até 3 amigos. Os lugares que sobrarem ficam com os bots. As fichas da sala são só da partida: não mexem na sua conta salário.</p>' + err +
+        '<label>Seu apelido na mesa<input id="on-nick" maxlength="16" value="' + esc(nick) + '" placeholder="Como os outros vão te ver"></label>' +
+        '<button class="btn raise" data-on="create"' + (ON.busy ? ' disabled' : '') + '>Criar sala</button>' +
+        '<div class="onl-or">ou entre em uma sala</div>' +
+        '<div class="onl-row"><label>Código da sala<input id="on-code" maxlength="4" value="' + esc(ON.code) + '" placeholder="Ex.: K7QM" autocapitalize="characters" autocomplete="off"></label>' +
+        '<button class="btn call" data-on="join"' + (ON.busy ? ' disabled' : '') + '>Entrar</button></div></div>';
+      return;
+    }
+    const link = location.origin + '/?sala=' + inf.code, n = inf.players.length, playing = inf.state === 'playing';
+    const opt = (v, cur, t) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
+    box.innerHTML = '<div class="onl"><h2>Sala online</h2><p>Passe este código (ou o link) para os seus amigos entrarem.</p>' + err +
+      '<div class="onl-code">' + esc(inf.code) + '</div><div class="onl-link">' + esc(link) + '</div>' +
+      '<button class="btn call" data-on="copy">Copiar link da sala</button>' +
+      '<ul style="margin-top:14px">' + inf.players.map(p => '<li><i' + (p.online ? '' : ' class="off"') + '></i>' + esc(p.nick) + (p.you ? ' (você)' : '') + '<small>' + (p.host ? 'criou a sala' : p.online ? 'na sala' : 'reconectando') + '</small></li>').join('') +
+      Array.from({ length: Math.max(0, inf.max - n) }, () => '<li class="bot"><i></i>Lugar vago<small>bot, se ninguém entrar</small></li>').join('') + '</ul>' +
+      (playing ? '<p>Partida em andamento. Quando ela terminar, a sala reabre para uma nova.</p>'
+        : inf.youHost
+          ? '<div class="onl-cfg"><label>Fichas de cada um<select id="on-stack">' + [500, 1000, 2000, 5000].map(v => opt(v, ON.stack, fmt(v))).join('') + '</select></label>' +
+            '<label>Blinds sobem a cada<select id="on-hpl">' + [[3, '3 mãos (rápido)'], [5, '5 mãos'], [8, '8 mãos (longo)']].map(v => opt(v[0], ON.hpl, v[1])).join('') + '</select></label></div>' +
+            '<button class="btn raise" data-on="start"' + (ON.busy ? ' disabled' : '') + '>Começar partida' + (n < 2 ? ' (só você e os bots)' : ' com ' + n + ' jogadores') + '</button>'
+          : '<p>Aguardando quem criou a sala começar a partida…</p>') +
+      '<button class="onl-sec" data-on="leave">Sair da sala</button></div>';
+  }
+  function onlineConnect(room, token) {
+    ON.room = room; ON.token = token; ON.done = false; ON.gameId = -1; ON.info = null;
+    // long-polling: um pedido fica aberto até o servidor ter novidade; ao receber, abre o próximo
+    const es = { since: 0, fails: 0 }; ON.es = es;
+    const loop = () => {
+      if (ON.es !== es) return;
+      fetch('/api/poll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room, token, since: es.since }) })
+        .then(r => { if (r.status === 404) throw new Error('gone'); return r.json(); })
+        .then(d => {
+          if (ON.es !== es) return;
+          es.fails = 0; es.since = d.seq;
+          for (const ev of d.events) {
+            if (ON.es !== es) return;
+            if (ev.event === 'room') { ON.info = ev.data; if (!$('online').hidden) renderOnline(); }
+            else if (ev.event === 'state') onlineState(ev.data);
+            else if (ev.event === 'bye') return onlineDrop('');
+          }
+          loop();
+        })
+        .catch(e => {
+          if (ON.es !== es) return;
+          if (e && e.message === 'gone') return onlineDrop('A sala foi encerrada ou o servidor foi reiniciado.');
+          if (++es.fails > 15) return onlineDrop('Sem conexão com o servidor.');
+          setTimeout(loop, 1500); // rede oscilou: tenta de novo
+        });
+    };
+    loop();
+  }
+  function onlineReset() { ON.es = null; ON.room = null; ON.token = null; ON.info = null; ON.busy = false; ON.gameId = -1; ON.done = false; }
+  function onlineDrop(msg) { // a sala acabou do lado do servidor
+    const atTable = UI.online; onlineReset(); UI.online = false;
+    if (atTable) { UI.msg = msg || 'Você saiu da sala online.'; showLobby('mesas'); }
+    else if (!$('online').hidden) { ON.err = msg; renderOnline(); }
+  }
+  function onlineLeave() { // sai por vontade própria
+    if (ON.room) onApi('leave', { room: ON.room, token: ON.token });
+    onlineReset(); UI.online = false; $('online').hidden = true;
+  }
+  function onlineAct(type, amount) { clr(UI.nag); onApi('act', { room: ON.room, token: ON.token, type, amount }); }
+  function onlineAgain() { UI.online = false; showLobby('mesas'); onlineOpen(); } // fim da partida: volta para a sala, ainda conectado
+  function onlineState(s) {
+    if (ON.gameId !== s.gameId) { // partida nova: senta à mesa
+      ON.gameId = s.gameId; ON.done = false; ON.hand = -1; G = null;
+      UI.online = true; UI.botCo = [null, null, null, null];
+      clr(UI.timer); clr(UI.nag); clr(UI.auto); UI.auto = null; UI.autoHand = 0; UI.gifts = {}; UI.giftTo = 0; $('gift').hidden = true;
+      UI.table = { id: 'online', name: 'Sala ' + s.code, buy: 0, fee: 0, scope: 'o' };
+      UI.res = null; UI.counted = 0; UI.tipped = 0; UI.streak = 0; UI.cele = null; UI.lastPot = -1; UI.leaving = false; UI.msg = ''; UI.shuffling = false;
+      $('lobby').hidden = true; $('overlay').hidden = true; $('pre').hidden = true; $('online').hidden = true;
+      UI.seen.clear(); UI.histSig = ''; UI.openHands.clear(); UI.seatKey = '';
+    }
+    if (ON.done || !UI.online) return; // já caiu desta partida (ou voltou para a sala): ignora o resto dela
+    const fresh = ON.hand !== s.handNo;
+    HANDS_PER_LEVEL = s.hpl || 5; G = s;
+    if (fresh) { // mão nova: o dealer embaralha, como na mesa contra os bots
+      ON.hand = s.handNo; clr(UI.timer); clr(UI.nag); clr(UI.auto); UI.auto = null; UI.autoHand = 0; UI.seen.clear();
+      const cur = G.history[G.history.length - 1]; UI.narHand = cur.no; UI.narIdx = cur.lines.length;
+      UI.shuffling = true; $('dealer').classList.add('shuffle'); render();
+      const bl = fmt(G.sb) + ' e ' + fmt(G.bb);
+      dealerSay(G.handNo === 1 ? fill(any(SAY.welcome), '', bl) : fill(any(SAY.start), String(G.handNo), bl));
+      UI.timer = later(() => { UI.shuffling = false; $('dealer').classList.remove('shuffle'); tick(); }, 1650);
+    } else if (!UI.shuffling) tick();
+  }
+  $('online').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    const a = b.dataset.on;
+    if (a === 'x') { $('online').hidden = true; return; }
+    if (a === 'leave') { onlineLeave(); return; }
+    if (a === 'copy') { const link = location.origin + '/?sala=' + ON.info.code; try { navigator.clipboard.writeText(link).then(() => { b.textContent = 'Link copiado!'; }, () => { b.textContent = 'Copie o link acima'; }); } catch (err) { b.textContent = 'Copie o link acima'; } return; }
+    if (a === 'create' || a === 'join') {
+      const nick = $('on-nick').value.trim(), code = $('on-code').value.trim().toUpperCase(); ON.code = code;
+      if (a === 'join' && code.length !== 4) { ON.err = 'Digite o código de 4 caracteres da sala.'; return renderOnline(); }
+      ON.busy = true; ON.err = ''; renderOnline();
+      onApi(a, a === 'join' ? { room: code, nick } : { nick }).then(r => {
+        ON.busy = false;
+        if (!r.ok) { ON.err = r.msg || 'Não deu certo. Tente de novo.'; return renderOnline(); }
+        onlineConnect(r.room, r.token);
+      });
+      return;
+    }
+    if (a === 'start') {
+      ON.stack = Number($('on-stack').value); ON.hpl = Number($('on-hpl').value); ON.busy = true; ON.err = ''; renderOnline();
+      onApi('start', { room: ON.room, token: ON.token, stack: ON.stack, hpl: ON.hpl }).then(r => { ON.busy = false; if (!r.ok) { ON.err = r.msg || 'Não deu para começar.'; renderOnline(); } });
+    }
+  });
+  $('online').addEventListener('change', e => { if (e.target.id === 'on-stack') ON.stack = Number(e.target.value); else if (e.target.id === 'on-hpl') ON.hpl = Number(e.target.value); });
+  $('online').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'on-code') { e.preventDefault(); $('online').querySelector('[data-on=join]').click(); } e.stopPropagation(); });
+  if (location.protocol === 'http:' || location.protocol === 'https:') { // só existe sala online quando a página vem do server.js
+    fetch('/api/ping').then(r => r.json()).then(r => {
+      if (!r || r.app !== 'poker-office') return;
+      ON.ok = true; if (!$('lobby').hidden) renderLobby();
+      const m = /[?&]sala=([A-Za-z0-9]{4})/.exec(location.search); if (m) onlineOpen(m[1].toUpperCase()); // link de convite
+    }).catch(() => { /* hospedagem estática (ou arquivo local): sem online */ });
+  }
+
   /* ---------- lobby ---------- */
   function showLobby(tab) {
+    if (UI.online) onlineLeave(); // voltar ao lobby no meio de uma partida online é sair da sala
     miniOff(); clr(UI.timer); clr(UI.auto); UI.auto = null; if (tab) { UI.tab = tab; UI.view = null; }
     if (Platform.fresh.length) { UI.msg = (UI.msg ? UI.msg + ' ' : '') + 'Nova conquista: ' + Platform.fresh.join(', ') + '.'; Platform.fresh = []; }
     clr(UI.nag); UI.shuffling = false; $('dealer').classList.remove('shuffle', 'talk'); $('d-bub').classList.remove('show');
@@ -3618,6 +3777,7 @@ if (typeof document !== 'undefined') (function () {
       '<button class="avb" data-tab="perfil" title="Seu perfil">' + myAvatar('sm') + '</button>' +
       '<div class="who" style="margin-left:0"><div class="nick">' + (Platform.topItem() ? '<span title="' + esc(Platform.topItem().n) + '">' + Platform.topItem().ic + '</span> ' : '') + esc(P.nick) + '</div><small>' + esc(P.funcao || 'Função a preencher') + ' · ' + esc(P.dept) + '</small></div>' +
       '<button class="thm2" data-theme="1" title="Tela clara ou escura (tecla N)" aria-label="Alternar entre tela clara e escura">◐</button>' +
+      (ON.ok ? '<button class="sbtn go" data-online="1" title="Criar ou entrar em uma sala online com amigos">Jogar com amigos' + (ON.room ? ' · sala ' + esc(ON.room) : '') + '</button>' : '') +
       '<button class="bal" id="bal" data-tab="caixa" title="Abrir a conta salário"><span class="plus">+</span>' + gd(P.gd) + '</button>' +
       '<nav class="tabs">' + TABS.map((t, k) => (t[3] && !TABS[k - 1][3] ? '<span class="tsp"></span>' : '') + '<button data-tab="' + t[0] + '" title="Tecla ' + (k + 1) + '"' + (t === cur ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</nav></div>' +
 
@@ -3736,7 +3896,8 @@ if (typeof document !== 'undefined') (function () {
     else { const st = e.target.closest('.seat:not(.s0)'); if (st && e.target.closest('.tile') && G && !G.players[+st.id.slice(5)].out) openGift(+st.id.slice(5)); } });
   $('gift').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.gx) $('gift').hidden = true; else if (b.dataset.gto) openGift(+b.dataset.gto); else if (b.dataset.gitem) sendGift(b.dataset.gitem); });
   document.addEventListener('click', e => { if (UI.menu && !e.target.closest('#tmenu,#menub')) { UI.menu = false; if (G && $('lobby').hidden) renderInfo(); } });
-  $('ov-again').addEventListener('click', () => startTable(UI.table.id));
+  $('ov-again').addEventListener('click', () => (UI.online ? onlineAgain() : startTable(UI.table.id)));
+  $('lobby').addEventListener('click', e => { if (e.target.closest('[data-online]')) onlineOpen(); });
   $('hand-name').addEventListener('click', e => { if (e.target.closest('#help-btn')) openHelp(); });
   $('help-x').addEventListener('click', closeHelp);
   $('help').addEventListener('click', e => { if (e.target.id === 'help') closeHelp(); });
