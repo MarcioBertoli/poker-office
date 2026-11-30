@@ -3,10 +3,10 @@
 O `server.js` transforma um computador em servidor do Poker Office. Com ele no ar, o jogo se conecta sozinho e passa a ter:
 
 - **Departamentos online:** quem senta no mesmo departamento joga junto. Depois de 10 segundos de espera, os bots completam os lugares vagos.
-- **Conta online:** apelido e senha. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho.
-- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, com fichas que valem só para a partida.
+- **Login da empresa:** a tela inicial pede o nome da empresa e a senha (ou o cadastro). É esse nome que aparece na mesa e nas salas. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho.
+- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, de 2 a 4 jogadores, sem bots, com fichas que valem só para a partida.
 
-Sem o servidor no ar, o jogo continua funcionando só contra os bots, como antes.
+Sem o servidor no ar, a tela inicial avisa e oferece jogar sem conta, só contra os bots.
 
 O servidor não tem dependências: só precisa do Node.js.
 
@@ -68,8 +68,8 @@ Salve, envie para o GitHub e o Netlify publica sozinho. A partir daí, quem abri
 ## 4. Como aparece para o jogador
 
 - **Departamentos:** escolhe o departamento e entra como sempre. Aparece uma fila de 10 segundos mostrando quem mais sentou; depois a mesa começa. O buy-in e o prêmio saem e entram na conta salário, como contra os bots. Desistir na fila devolve o buy-in.
-- **Conta:** o botão **Criar conta online** fica no topo do lobby. Ao criar, o progresso do aparelho vai para o servidor. Ao entrar em outro aparelho, o progresso guardado é carregado.
-- **Sala privada:** botão **Sala privada** no topo do lobby. Cria um código e um link de convite.
+- **Login:** ao abrir o jogo aparece só a tela de entrar ou cadastrar a empresa. O aparelho lembra o login; para trocar de empresa, clique no nome dela no topo do lobby e em **Sair**.
+- **Sala privada:** botão **Sala privada** no topo do lobby. Cria um código e um link de convite. O jogador entra com o nome da empresa, e a partida só começa com pelo menos 2 na sala.
 
 ## Onde ficam os dados
 

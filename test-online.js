@@ -1,6 +1,6 @@
 'use strict';
 /* Teste do servidor de salas:  node test-online.js
-   Sobe o servidor numa porta livre, cria uma sala com 3 jogadores (mais 1 bot),
+   Sobe o servidor numa porta livre, cria uma sala privada com 3 jogadores (sem bots),
    joga uma partida inteira com jogadas automáticas e confere:
    - ninguém recebe as cartas fechadas dos outros
    - as fichas da mesa se conservam
@@ -98,13 +98,23 @@ async function main() {
   const nicks = players[0].room.players.map(p => p.nick);
   ok(nicks[0] === 'Ana bxb' && nicks[1] === 'Beto' && nicks[2] === 'Beto 2', 'apelidos limpos e sem repetição: ' + nicks.join(', '));
 
+  { // sala privada não tem bots: sozinho não começa; em dois, sentam frente a frente e os outros lugares ficam vazios
+    const x = await post('create', { nick: 'Solo' });
+    ok(!(await post('start', { room: x.room, token: x.token })).ok, 'sala privada não começa com um jogador só');
+    const y = await post('join', { room: x.room, nick: 'Dupla' });
+    ok((await post('start', { room: x.room, token: x.token, stack: 500 })).ok, 'sala privada começa com dois');
+    const v = (await post('poll', { room: x.room, token: y.token, since: 0 })).events.find(e => e.event === 'state').data;
+    ok(v.players.length === 4 && v.players[1].empty && v.players[3].empty && !v.players[2].empty && v.players[2].remote && v.players[2].name === 'Solo', 'dois jogadores frente a frente, sem bots');
+    ok(v.players.reduce((s, p) => s + p.stack + p.total, 0) === 1000, 'só as fichas dos dois jogadores estão na mesa');
+    await post('leave', { room: x.room, token: x.token }); await post('leave', { room: x.room, token: y.token });
+  }
   ok((await post('start', { room: a.room, token: a.token, stack: 500, hpl: 3 })).ok, 'anfitrião começa a partida');
   ok(!(await post('join', { room: a.room, nick: 'Tarde' })).ok, 'não entra com a partida em andamento');
   const timeout = setTimeout(() => { ok(false, 'a partida não terminou em 4 minutos (mão ' + hands + ')'); finish(); }, 240000);
   await end; clearTimeout(timeout);
   await new Promise(r => setTimeout(r, 200)); // dá tempo de o aviso chegar a todos
 
-  ok(total === 2000, 'mesa de 4 lugares com 500 fichas cada (total ' + total + ')');
+  ok(total === 1500, 'três jogadores com 500 fichas cada e nenhum bot (total ' + total + ')');
   ok(wrongTurn === false, 'agir fora da vez é recusado');
   ok(players.every(pl => pl.states > 5), 'todos receberam o andamento da mesa');
   const over = players.map(pl => pl.last.gameOver);

@@ -1084,6 +1084,9 @@ body.mini :is(#app,#pipapp) #board{top:50%}body.mini :is(#app,#pipapp) #pot{top:
 /* ================= ONLINE: sala com amigos (só aparece quando o jogo é servido pelo server.js) ================= */
 #online{position:fixed;inset:0;z-index:95;background:rgba(3,8,6,.88);display:flex;align-items:flex-start;justify-content:center;padding:24px 14px;overflow:auto}
 .onl{position:relative;width:100%;max-width:440px;background:#0c1c16;color:#eef4ef;border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:22px 20px 18px;box-shadow:0 0 0 3px #d9b24c,0 20px 60px #000;text-align:left}
+#online.gate{z-index:150;background:radial-gradient(ellipse at 50% 30%,#2a4a7c,#080d17 70%);align-items:center}
+#online.gate .logo{position:static;transform:none;opacity:1;font-size:30px;justify-content:center;margin:0 0 16px}
+.seat.empty{display:none}
 .onl h2{margin:0 0 4px;font-size:21px;color:#eef4ef}
 .onl p{margin:0 0 14px;color:#c6d6cc;font-size:13.5px;line-height:1.5}
 .onl label{display:block;font-size:12px;font-weight:700;color:#93a89c;margin:0 0 12px}
@@ -2691,7 +2694,7 @@ if (typeof document !== 'undefined') (function () {
       const active = G.phase === 'betting' && G.toAct === i && !UI.shuffling;
       const busted = p.out || (show && p.stack <= 0);
       const cls = ['seat', 's' + i];
-      if (active) cls.push('active'); if (p.folded && !p.out) cls.push('folded'); if (p.out) cls.push('out'); if (winners.has(i)) cls.push('winner');
+      if (active) cls.push('active'); if (p.folded && !p.out) cls.push('folded'); if (p.out) cls.push('out'); if (p.empty) cls.push('empty'); if (winners.has(i)) cls.push('winner');
       if (p.revealed && !p.human) cls.push('rev');
       let cards = '';
       if (!p.out && p.hole.length && !UI.shuffling) {
@@ -3246,7 +3249,7 @@ if (typeof document !== 'undefined') (function () {
   function accPush() { // envia o perfil para o servidor
     ACC.timer = null; if (!ACC.session || !ON.ok) return;
     onApi('conta/save', { session: ACC.session, profile: Platform.P }).then(r => {
-      if (r.status === 401) { accClear(); UI.msg = 'Sua conta online foi desconectada. Entre de novo para continuar salvando.'; if (!$('lobby').hidden) renderLobby(); }
+      if (r.status === 401) { accClear(); if (!$('lobby').hidden) { gateShow('form'); ON.err = 'Sua sessão terminou. Entre de novo.'; renderOnline(); } }
     });
   }
   function accQueue() { if (!ACC.session || !ON.ok) return; clearTimeout(ACC.timer); ACC.timer = setTimeout(accPush, 1200); }
@@ -3268,7 +3271,7 @@ if (typeof document !== 'undefined') (function () {
   });
   function accSubmit(kind) {
     const nick = $('ac-nick').value.trim(), pass = $('ac-pass').value;
-    if (nick.length < 2) { ON.err = 'Escolha um apelido com pelo menos 2 letras.'; return renderOnline(); }
+    if (nick.length < 2) { ON.err = 'Informe o nome da empresa, com pelo menos 2 letras.'; return renderOnline(); }
     if (pass.length < 4) { ON.err = 'A senha precisa ter pelo menos 4 caracteres.'; return renderOnline(); }
     ON.busy = true; ON.err = ''; ON.nickTry = nick; renderOnline();
     onApi('conta/' + kind, kind === 'register' ? { nick, pass, profile: Platform.P } : { nick, pass }).then(r => {
@@ -3276,15 +3279,47 @@ if (typeof document !== 'undefined') (function () {
       if (!r.ok) { ON.err = r.msg || 'Não deu certo. Tente de novo.'; return renderOnline(); }
       ACC.nick = r.nick; ACC.session = r.session; accStore();
       if (r.profile) accApply(r.profile); // conta que já existia: vale o que está no servidor
-      else { if (Platform.P.nick === 'Jogador') Platform.P.nick = r.nick; Platform.save(); }
-      UI.msg = kind === 'register' ? 'Conta criada. Suas fichas e compras agora ficam guardadas no servidor.' : 'Bem-vindo de volta, ' + r.nick + '. Seu progresso foi carregado do servidor.';
-      $('online').hidden = true; if (!$('lobby').hidden) renderLobby();
+      else { Platform.P.nick = r.nick; Platform.save(); } // empresa nova: o nome dela é o nome na mesa
+      UI.msg = kind === 'register' ? 'Empresa cadastrada. Suas fichas e compras ficam guardadas no servidor.' : 'Bem-vindo de volta, ' + r.nick + '. Seu progresso foi carregado do servidor.';
+      gateDone();
     });
+  }
+  /* tela inicial: com o servidor no ar, só passa quem entrar com a empresa (ou cadastrar uma) */
+  function gateShow(st) { ON.gate = st; ON.err = ''; ON.busy = false; $('online').classList.add('gate'); $('online').hidden = false; renderOnline(); }
+  function gateDone() { // entrou: libera o lobby (e abre a sala do link de convite, se veio por um)
+    ON.gate = null; $('online').classList.remove('gate'); $('online').hidden = true;
+    if (!$('lobby').hidden) renderLobby();
+    if (ON.ok && ON.invite) { const c = ON.invite; ON.invite = ''; onlineOpen(c); }
+  }
+  function gateConnect() { // procura o servidor: o endereço fixo de ONLINE_SERVER ou, sem ele, o próprio endereço da página
+    gateShow('wait');
+    fetch(ON.base + '/api/ping').then(r => r.json()).then(r => {
+      if (!r || r.app !== 'poker-office') throw new Error('outro');
+      ON.ok = true;
+      if (!ACC.session) return gateShow('form');
+      onApi('conta/me', { session: ACC.session }).then(a => { // empresa lembrada neste aparelho: carrega o progresso do servidor
+        if (a.ok) { ACC.nick = a.nick; accStore(); if (a.profile && !UI.online) accApply(a.profile); else if (!a.profile) accPush(); gateDone(); }
+        else if (a.status === 401) { accClear(); gateShow('form'); }
+        else { ON.ok = false; gateShow('down'); }
+      });
+    }).catch(() => { ON.ok = false; gateShow('down'); });
   }
 
   function onlineOpen(code, view) { ON.err = ''; ON.view = view || 'room'; if (code) ON.code = code; $('online').hidden = false; renderOnline(); }
   function renderOnline() {
     const box = $('online'), inf = ON.info, err = ON.err ? '<div class="onl-err">' + esc(ON.err) + '</div>' : '', X = '<button class="onl-x" data-on="x" aria-label="Fechar">×</button>';
+    if (ON.gate) {
+      const logo = '<div class="logo"><span class="lg-i"><i class="bc"></i></span><span class="lg-t"><b>Poker<i>Office</i></b><small>POKER CORPORATIVO</small></span></div>';
+      if (ON.gate === 'wait') box.innerHTML = '<div class="onl">' + logo + '<p style="text-align:center;margin:0">Conectando ao servidor…</p></div>';
+      else if (ON.gate === 'down') box.innerHTML = '<div class="onl">' + logo + '<h2>Servidor fora do ar</h2><p>Não deu para falar com o servidor do jogo. Sem ele não há login, salas nem fichas guardadas.</p>' +
+        '<button class="btn raise" data-on="retry">Tentar de novo</button><div class="onl-or">ou</div><button class="btn call" data-on="offline">Jogar sem conta, só contra os bots</button></div>';
+      else box.innerHTML = '<div class="onl">' + logo + '<h2>Entrar</h2><p>Entre com a sua empresa. É o nome dela que aparece na mesa e nas salas. Primeira vez? Preencha os dois campos e cadastre.</p>' + err +
+        '<label>Nome da empresa<input id="ac-nick" maxlength="16" autocomplete="username" value="' + esc(ON.nickTry || '') + '" placeholder="Ex.: Transportes Silva"></label>' +
+        '<label>Senha<input id="ac-pass" type="password" maxlength="72" autocomplete="current-password" placeholder="Pelo menos 4 caracteres"></label>' +
+        '<button class="btn raise" data-on="login"' + (ON.busy ? ' disabled' : '') + '>Entrar</button>' +
+        '<div class="onl-or">ainda não tem cadastro?</div><button class="btn call" data-on="register"' + (ON.busy ? ' disabled' : '') + '>Cadastrar empresa</button></div>';
+      return;
+    }
     if (ON.ranked) { // fila do departamento
       const left = Math.max(0, Math.ceil((ON.deadline - Date.now()) / 1000)), n = inf ? inf.players.length : 1;
       box.innerHTML = '<div class="onl"><h2>Depto. ' + esc(ON.ranked.name) + '</h2><p>Procurando colegas online para a sua mesa. ' + (inf ? 'A partida começa em <b>' + left + ' s</b>; os lugares que sobrarem ficam com os bots.' : 'Conectando ao servidor…') + '</p>' +
@@ -3294,22 +3329,14 @@ if (typeof document !== 'undefined') (function () {
       return;
     }
     if (ON.view === 'conta') {
-      if (ACC.session) {
-        box.innerHTML = '<div class="onl">' + X + '<h2>Conta online</h2><p>Você está conectado como <b>' + esc(ACC.nick) + '</b>. Fichas, compras e conquistas são salvas sozinhas no servidor e voltam em qualquer aparelho em que você entrar.</p>' + err +
-          '<button class="btn fold" data-on="logout">Sair da conta neste aparelho</button></div>';
-      } else {
-        box.innerHTML = '<div class="onl">' + X + '<h2>Conta online</h2><p>Crie uma conta para guardar suas fichas, compras e conquistas no servidor do jogo. Ao criar, o progresso deste aparelho vai junto. Ao entrar em uma conta que já existe, vale o que está guardado nela.</p>' + err +
-          '<label>Apelido<input id="ac-nick" maxlength="16" autocomplete="username" value="' + esc(ON.nickTry || myNick()) + '" placeholder="Seu nome na mesa"></label>' +
-          '<label>Senha<input id="ac-pass" type="password" maxlength="72" autocomplete="current-password" placeholder="Pelo menos 4 caracteres"></label>' +
-          '<button class="btn raise" data-on="register"' + (ON.busy ? ' disabled' : '') + '>Criar conta</button>' +
-          '<div class="onl-or">já tem conta?</div><button class="btn call" data-on="login"' + (ON.busy ? ' disabled' : '') + '>Entrar</button></div>';
-      }
+      box.innerHTML = '<div class="onl">' + X + '<h2>Empresa</h2><p>Você entrou como <b>' + esc(ACC.nick) + '</b>. Fichas, compras e conquistas são salvas sozinhas no servidor e voltam em qualquer aparelho em que a empresa entrar.</p>' + err +
+        '<button class="btn fold" data-on="logout">Sair (voltar para a tela de login)</button></div>';
       return;
     }
     if (!ON.room || !inf) {
       box.innerHTML = '<div class="onl">' + X + '<h2>Sala privada</h2>' +
-        '<p>Para jogar só com quem você convidar: crie uma sala e passe o código para até 3 amigos. Os lugares que sobrarem ficam com os bots. As fichas da sala são só da partida e não mexem na sua conta salário.</p>' + err +
-        '<label>Seu apelido na mesa<input id="on-nick" maxlength="16" value="' + esc(myNick()) + '" placeholder="Como os outros vão te ver"></label>' +
+        '<p>Para jogar só com quem você convidar: crie uma sala e passe o código para até 3 convidados. Não há bots: joga só quem entrar, de 2 a 4 jogadores. As fichas da sala são só da partida e não mexem na sua conta salário.</p>' + err +
+        '<p>Você entra na sala como <b>' + esc(myNick()) + '</b>.</p>' +
         '<button class="btn raise" data-on="create"' + (ON.busy ? ' disabled' : '') + '>Criar sala</button>' +
         '<div class="onl-or">ou entre em uma sala</div>' +
         '<div class="onl-row"><label>Código da sala<input id="on-code" maxlength="4" value="' + esc(ON.code) + '" placeholder="Ex.: K7QM" autocapitalize="characters" autocomplete="off"></label>' +
@@ -3318,16 +3345,16 @@ if (typeof document !== 'undefined') (function () {
     }
     const n = inf.players.length, playing = inf.state === 'playing';
     const opt = (v, cur, t) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
-    box.innerHTML = '<div class="onl"><h2>Sala privada</h2><p>Passe este código (ou o link) para os seus amigos entrarem.</p>' + err +
+    box.innerHTML = '<div class="onl"><h2>Sala privada</h2><p>Passe este código (ou o link) para os convidados entrarem. Só joga quem estiver na sala: não há bots.</p>' + err +
       '<div class="onl-code">' + esc(inf.code) + '</div><div class="onl-link">' + esc(inviteLink(inf.code)) + '</div>' +
       '<button class="btn call" data-on="copy">Copiar link da sala</button>' +
       '<ul style="margin-top:14px">' + inf.players.map(p => '<li><i' + (p.online ? '' : ' class="off"') + '></i>' + esc(p.nick) + (p.you ? ' (você)' : '') + '<small>' + (p.host ? 'criou a sala' : p.online ? 'na sala' : 'reconectando') + '</small></li>').join('') +
-      Array.from({ length: Math.max(0, inf.max - n) }, () => '<li class="bot"><i></i>Lugar vago<small>bot, se ninguém entrar</small></li>').join('') + '</ul>' +
+      Array.from({ length: Math.max(0, inf.max - n) }, () => '<li class="bot"><i></i>Lugar vago<small>fica vazio, se ninguém entrar</small></li>').join('') + '</ul>' +
       (playing ? '<p>Partida em andamento. Quando ela terminar, a sala reabre para uma nova.</p>'
         : inf.youHost
           ? '<div class="onl-cfg"><label>Fichas de cada um<select id="on-stack">' + [500, 1000, 2000, 5000].map(v => opt(v, ON.stack, fmt(v))).join('') + '</select></label>' +
             '<label>Blinds sobem a cada<select id="on-hpl">' + [[3, '3 mãos (rápido)'], [5, '5 mãos'], [8, '8 mãos (longo)']].map(v => opt(v[0], ON.hpl, v[1])).join('') + '</select></label></div>' +
-            '<button class="btn raise" data-on="start"' + (ON.busy ? ' disabled' : '') + '>Começar partida' + (n < 2 ? ' (só você e os bots)' : ' com ' + n + ' jogadores') + '</button>'
+            '<button class="btn raise" data-on="start"' + (ON.busy || n < 2 ? ' disabled' : '') + '>' + (n < 2 ? 'Aguardando mais um jogador…' : 'Começar partida com ' + n + ' jogadores') + '</button>'
           : '<p>Aguardando quem criou a sala começar a partida…</p>') +
       '<button class="onl-sec" data-on="leave">Sair da sala</button></div>';
   }
@@ -3423,10 +3450,18 @@ if (typeof document !== 'undefined') (function () {
     if (a === 'leave') { onlineLeave(); return; }
     if (a === 'cancel') { refundActive('Desistiu da fila: buy-in devolvido'); onlineLeave(); UI.msg = 'Você saiu da fila e o buy-in voltou para a sua conta.'; if (!$('lobby').hidden) renderLobby(); return; }
     if (a === 'register' || a === 'login') return accSubmit(a);
-    if (a === 'logout') { onApi('conta/logout', { session: ACC.session }); accClear(); UI.msg = 'Você saiu da conta online neste aparelho. O progresso continua guardado no servidor.'; $('online').hidden = true; if (!$('lobby').hidden) renderLobby(); return; }
+    if (a === 'retry') return gateConnect();
+    if (a === 'offline') { ON.ok = false; return gateDone(); }
+    if (a === 'logout') { // salva o que faltava, encerra a sessão e zera o perfil deste aparelho para a próxima empresa não herdar as fichas
+      const s = ACC.session; if (ON.room) onlineLeave();
+      onApi('conta/save', { session: s, profile: Platform.P }).then(() => onApi('conta/logout', { session: s }));
+      accClear(); Platform.P = Platform.defaults(); Platform.roll(); Platform.save(); applyTheme(); applyDealer(); UI.msg = '';
+      if (!$('lobby').hidden) renderLobby();
+      ON.nickTry = ''; gateShow('form'); return;
+    }
     if (a === 'copy') { const link = inviteLink(ON.info.code); try { navigator.clipboard.writeText(link).then(() => { b.textContent = 'Link copiado!'; }, () => { b.textContent = 'Copie o link acima'; }); } catch (err) { b.textContent = 'Copie o link acima'; } return; }
     if (a === 'create' || a === 'join') {
-      const nick = $('on-nick').value.trim(), code = $('on-code').value.trim().toUpperCase(); ON.code = code;
+      const nick = myNick(), code = $('on-code').value.trim().toUpperCase(); ON.code = code;
       if (a === 'join' && code.length !== 4) { ON.err = 'Digite o código de 4 caracteres da sala.'; return renderOnline(); }
       ON.busy = true; ON.err = ''; renderOnline();
       onApi(a, a === 'join' ? { room: code, nick } : { nick }).then(r => {
@@ -3447,19 +3482,10 @@ if (typeof document !== 'undefined') (function () {
     else if (e.key === 'Enter' && e.target.id === 'ac-pass') { e.preventDefault(); $('online').querySelector('[data-on=login]').click(); }
     e.stopPropagation();
   });
-  if (ON.base || location.protocol === 'http:' || location.protocol === 'https:') { // procura o servidor sozinho: o endereço fixo de ONLINE_SERVER ou, sem ele, o próprio endereço da página
-    fetch(ON.base + '/api/ping').then(r => r.json()).then(r => {
-      if (!r || r.app !== 'poker-office') return;
-      ON.ok = true;
-      const m = /[?&]sala=([A-Za-z0-9]{4})/.exec(location.search);
-      const go = () => { if (!$('lobby').hidden) renderLobby(); if (m) onlineOpen(m[1].toUpperCase()); }; // link de convite abre a sala privada
-      if (!ACC.session) return go();
-      onApi('conta/me', { session: ACC.session }).then(a => { // conta lembrada neste aparelho: carrega o progresso do servidor
-        if (a.ok) { ACC.nick = a.nick; accStore(); if (a.profile && $('lobby').hidden === false && !UI.online) accApply(a.profile); else if (!a.profile) accPush(); }
-        else if (a.status === 401) accClear();
-        go();
-      });
-    }).catch(() => { /* servidor fora do ar (ou página aberta do arquivo): segue só contra os bots */ });
+  if (ON.base || location.protocol === 'http:' || location.protocol === 'https:') { // página aberta direto do arquivo, sem endereço de servidor: segue só contra os bots
+    const m = /[?&]sala=([A-Za-z0-9]{4})/.exec(location.search); // link de convite: abre a sala privada depois do login
+    ON.invite = m ? m[1].toUpperCase() : '';
+    gateConnect();
   }
 
   /* ---------- lobby ---------- */

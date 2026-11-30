@@ -90,9 +90,9 @@ function okProfile(p) { return !!p && typeof p === 'object' && !Array.isArray(p)
 const ACCOUNT = {
   register(b) {
     const nick = cleanNick(b.nick), key = nick.toLowerCase(), pass = String(b.pass == null ? '' : b.pass);
-    if (nick.length < 2 || key === 'jogador') return [400, { ok: false, msg: 'Escolha um apelido com pelo menos 2 letras.' }];
+    if (nick.length < 2 || key === 'jogador') return [400, { ok: false, msg: 'Informe o nome da empresa, com pelo menos 2 letras.' }];
     if (pass.length < 4 || pass.length > 72) return [400, { ok: false, msg: 'A senha precisa ter de 4 a 72 caracteres.' }];
-    if (DB.users[key]) return [409, { ok: false, msg: 'Esse apelido já tem conta. Use "Entrar" ou escolha outro.' }];
+    if (DB.users[key]) return [409, { ok: false, msg: 'Essa empresa já está cadastrada. Use "Entrar" ou escolha outro nome.' }];
     if (b.profile != null && !okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil grande demais para salvar.' }];
     const salt = crypto.randomBytes(16).toString('hex');
     DB.users[key] = { nick, salt, hash: passHash(pass, salt), profile: b.profile || null, created: Date.now(), updated: Date.now() };
@@ -104,7 +104,7 @@ const ACCOUNT = {
     if (blocked(key)) return [429, { ok: false, msg: 'Muitas tentativas. Espere 10 minutos.' }];
     const want = u ? Buffer.from(u.hash, 'hex') : crypto.randomBytes(32);
     const got = Buffer.from(passHash(b.pass == null ? '' : b.pass, u ? u.salt : 'x'), 'hex');
-    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Apelido ou senha não conferem.' }]; }
+    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Empresa ou senha não conferem.' }]; }
     fails.delete(key);
     const session = newSession(key); saveDb();
     return [200, { ok: true, nick: u.nick, session, profile: u.profile }];
@@ -187,7 +187,7 @@ function viewFor(room, v, fx) {
     const real = (v + k) % n, p = G.players[real], mine = real === v, seat = room.seats[real];
     const show = mine || p.revealed;
     players.push({
-      id: k, name: p.name, human: mine, remote: !mine && !!seat, away: !!(seat && (seat.away || seat.left)), style: p.style, stack: p.stack,
+      id: k, name: p.name, human: mine, remote: !mine && !!seat, empty: !!p.empty, away: !!(seat && (seat.away || seat.left)), style: p.style, stack: p.stack,
       hole: show ? p.hole.slice() : (p.hole.length && !p.out ? [0, 0] : []),
       bet: p.bet, total: p.total, folded: p.folded, allIn: p.allIn, out: p.out, actedAt: p.actedAt,
       lastAction: p.lastAction, revealed: p.revealed, won: p.won, hand: show ? p.hand : null
@@ -227,8 +227,9 @@ function startGame(room) {
   E.newGame({ stack: room.stack, hpl: room.hpl, styles: room.styles || BOT_STYLES });
   room.G = E.state(); room.gameId++; room.over = false; room.holeLog = {};
   room.seats = [];
-  // humanos em assentos sorteados; os lugares vagos ficam com os bots
-  const order = [0, 1, 2, 3];
+  // humanos em assentos sorteados. Departamento: os lugares vagos ficam com os bots. Sala privada: ficam vazios (sem bots).
+  const solo = !room.pub;
+  const order = solo && humans.length === 2 ? [0, 2] : solo && humans.length === 3 ? [0, 1, 2] : [0, 1, 2, 3]; // 2 jogadores sentam frente a frente
   for (let i = order.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); const t = order[i]; order[i] = order[j]; order[j] = t; }
   room.members.forEach(m => { m.seat = -1; });
   const botNames = room.G.players.slice(1).map(p => ({ name: p.name, style: p.style }));
@@ -236,6 +237,7 @@ function startGame(room) {
   for (let s = 0; s < NSEATS; s++) {
     const p = room.G.players[s], h = humans[order.indexOf(s)];
     if (h) { h.seat = s; room.seats[s] = h; p.name = h.nick; p.style = 'equilibrado'; p.human = true; }
+    else if (solo) { room.seats[s] = null; p.name = ''; p.human = false; p.stack = 0; p.out = true; p.empty = true; } // lugar vazio: fora da partida desde o início
     else { const bn = botNames[b++]; room.seats[s] = null; p.name = bn.name; p.style = bn.style; p.human = false; }
   }
   room.state = 'playing';
@@ -387,6 +389,7 @@ const API = {
     if (room.state !== 'lobby') return [409, { ok: false, msg: 'A partida já começou.' }];
     if (room.pub) return [409, { ok: false, msg: 'A mesa do departamento começa sozinha.' }];
     if (present(room)[0] !== m) return [403, { ok: false, msg: 'Só quem criou a sala pode começar.' }];
+    if (present(room).length < 2) return [409, { ok: false, msg: 'A sala privada não tem bots: espere pelo menos mais um jogador entrar.' }];
     room.stack = [500, 1000, 2000, 5000].indexOf(Number(b.stack)) >= 0 ? Number(b.stack) : 1000;
     room.hpl = [3, 5, 8].indexOf(Number(b.hpl)) >= 0 ? Number(b.hpl) : 5;
     room.touched = Date.now();
