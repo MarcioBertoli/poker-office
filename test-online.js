@@ -7,6 +7,7 @@
    - só quem está na vez consegue agir
    - a partida termina e a sala volta para a espera */
 process.env.PO_SPEED = '40';
+process.env.PO_DATA = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'poker-office-teste-')); // contas de teste fora da pasta do jogo
 const http = require('http');
 const { server } = require('./server.js');
 
@@ -110,6 +111,44 @@ async function main() {
   ok(over.filter(x => x === 'win').length <= 1, 'no máximo um vencedor');
   ok(players.every(pl => pl.room.state === 'lobby'), 'sala volta para a espera no fim');
   console.log('Partida de teste: ' + hands + ' mãos, resultado por jogador: ' + over.join(', '));
+
+  // contas: o perfil fica guardado no servidor
+  const reg = await post('conta/register', { nick: 'Carla', pass: 'teste-1234', profile: { gd: 1234 } });
+  ok(reg.ok && reg.session && reg.nick === 'Carla', 'cria conta');
+  ok(!(await post('conta/register', { nick: 'carla', pass: 'outra-1234' })).ok, 'apelido repetido é recusado');
+  ok(!(await post('conta/register', { nick: 'Curta', pass: '123' })).ok, 'senha curta é recusada');
+  ok(!(await post('conta/login', { nick: 'Carla', pass: 'errada' })).ok, 'senha errada não entra');
+  const lg = await post('conta/login', { nick: 'CARLA', pass: 'teste-1234' });
+  ok(lg.ok && lg.profile && lg.profile.gd === 1234, 'entra (sem diferenciar maiúsculas) e recebe o perfil');
+  ok((await post('conta/save', { session: lg.session, profile: { gd: 999 } })).ok, 'salva o perfil');
+  const me = await post('conta/me', { session: reg.session });
+  ok(me.ok && me.profile.gd === 999, 'outro aparelho da mesma conta vê o saldo novo');
+  ok(!(await post('conta/save', { session: 'inventada', profile: { gd: 1 } })).ok, 'sessão inventada não salva');
+  ok(!(await post('conta/save', { session: lg.session, profile: 'x' })).ok, 'perfil inválido é recusado');
+  await post('conta/logout', { session: lg.session });
+  ok(!(await post('conta/me', { session: lg.session })).ok, 'sair encerra a sessão');
+  await new Promise(r => setTimeout(r, 500));
+  const saved = JSON.parse(require('fs').readFileSync(require('path').join(process.env.PO_DATA, 'contas.json'), 'utf8'));
+  ok(saved.users.carla && saved.users.carla.profile.gd === 999 && !/teste-1234/.test(JSON.stringify(saved)), 'conta gravada em disco, sem a senha em texto');
+
+  // departamentos: quem senta na mesma mesa cai na mesma sala, que começa sozinha
+  const s1 = await post('sit', { nick: 'Dani', table: 'rh|300|1000|5|misto', stack: 1000, hpl: 5 });
+  const s2 = await post('sit', { nick: 'Edu', table: 'rh|300|1000|5|misto' });
+  const s3 = await post('sit', { nick: 'Fabi', table: 'ti|500|2000|5|misto', stack: 2000 });
+  ok(s1.ok && s2.ok && s1.room === s2.room, 'mesmo departamento, mesma mesa');
+  ok(s3.ok && s3.room !== s1.room, 'outro departamento, outra mesa');
+  ok(!(await post('join', { room: s1.room, nick: 'Penetra' })).ok, 'mesa de departamento não aceita entrada por código');
+  ok(!(await post('start', { room: s1.room, token: s1.token })).ok, 'mesa de departamento começa sozinha');
+  const w = await post('poll', { room: s1.room, token: s1.token, since: 0 });
+  ok(w.ok && w.events[0].data.pub && w.events[0].data.players.length === 2 && w.events[0].data.startsIn > 0, 'fila mostra os 2 jogadores e a contagem');
+  await new Promise(r => setTimeout(r, 700));
+  const g1 = await post('poll', { room: s1.room, token: s1.token, since: 0 }), g3 = await post('poll', { room: s3.room, token: s3.token, since: 0 });
+  const st1 = g1.events.find(e => e.event === 'state'), st3 = g3.events.find(e => e.event === 'state');
+  ok(st1 && st1.data.players.filter(p => p.remote).length === 1 && st1.data.players.reduce((s, p) => s + p.stack + p.total, 0) === 4000, 'mesa começou sozinha com 2 humanos e 2 bots');
+  ok(st3 && st3.data.players.reduce((s, p) => s + p.stack + p.total, 0) === 8000, 'a outra mesa usa as fichas do próprio departamento');
+  const s4 = await post('sit', { nick: 'Tarde', table: 'rh|300|1000|5|misto' });
+  ok(s4.ok && s4.room !== s1.room, 'quem chega com a mesa em andamento abre outra');
+  for (const s of [s1, s2, s3, s4]) await post('leave', { room: s.room, token: s.token });
 
   await post('leave', { room: a.room, token: a.token });
   await new Promise(r => setTimeout(r, 100));

@@ -23,6 +23,7 @@ const TURN_MS = 22000;       // tempo do jogador (o cliente conta 20 s; 2 s de f
 const AWAY_MS = 1200;        // jogador ausente: check/fold quase imediato
 const SHUFFLE_MS = 1900;     // animação de embaralhar no cliente
 const MAX_ROOMS = 200;
+const PUB_WAIT_MS = 10000;   // mesa de departamento: espera por outros jogadores antes de completar com bots
 const BOT_STYLES = ['conservador', 'agressivo', 'equilibrado'];
 const SPEED = Number(process.env.PO_SPEED) || 1; // só para o teste automático: acelera as esperas
 const wait = (fn, ms) => setTimeout(fn, ms / SPEED);
@@ -43,6 +44,84 @@ function loadEngine() {
   return ctx.__E;
 }
 const E = loadEngine();
+
+/* ---------- contas: apelido + senha; o perfil (fichas, conquistas, compras) fica salvo neste PC ---------- */
+const DATA_DIR = process.env.PO_DATA || path.join(__dirname, 'dados');
+const ACC_FILE = path.join(DATA_DIR, 'contas.json');
+const PROFILE_MAX = 200 * 1024;
+let DB = { users: {}, sessions: {} };
+function loadDb() {
+  let txt;
+  try { txt = fs.readFileSync(ACC_FILE, 'utf8'); } catch (e) { return; } // ainda não existe: começa vazio
+  try {
+    const o = JSON.parse(txt);
+    DB = { users: (o && o.users) || {}, sessions: (o && o.sessions) || {} };
+  } catch (e) { // arquivo estragado: guarda uma cópia em vez de sobrescrever
+    const bad = ACC_FILE + '.estragado-' + Date.now();
+    try { fs.renameSync(ACC_FILE, bad); } catch (e2) { /* segue */ }
+    console.error('O arquivo de contas estava ilegível. Guardei uma cópia em ' + bad + ' e comecei um novo.');
+  }
+}
+let dbTimer = null;
+function writeDb() {
+  dbTimer = null;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = ACC_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(DB));
+    fs.renameSync(tmp, ACC_FILE); // troca de uma vez: queda de energia não deixa arquivo pela metade
+  } catch (e) { console.error('Não consegui salvar as contas: ' + e.message); }
+}
+function saveDb() { if (!dbTimer) dbTimer = setTimeout(writeDb, 300); }
+const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const passHash = (pass, salt) => crypto.scryptSync(String(pass), salt, 32).toString('hex');
+const fails = new Map(); // tentativas de senha erradas por apelido
+function blocked(key) { const f = fails.get(key); return !!f && f.n >= 8 && Date.now() - f.t < 10 * 60e3; }
+function failed(key) { const f = fails.get(key); if (!f || Date.now() - f.t > 10 * 60e3) fails.set(key, { n: 1, t: Date.now() }); else f.n++; }
+function newSession(key) {
+  const token = crypto.randomBytes(24).toString('hex');
+  DB.sessions[sha(token)] = { u: key, t: Date.now() };
+  const mine = Object.keys(DB.sessions).filter(k => DB.sessions[k].u === key).sort((a, b) => DB.sessions[a].t - DB.sessions[b].t);
+  while (mine.length > 5) delete DB.sessions[mine.shift()]; // no máximo 5 aparelhos conectados por conta
+  return token;
+}
+function userOf(session) { const s = DB.sessions[sha(session || '')]; return s ? DB.users[s.u] : null; }
+function okProfile(p) { return !!p && typeof p === 'object' && !Array.isArray(p) && Buffer.byteLength(JSON.stringify(p)) <= PROFILE_MAX; }
+const ACCOUNT = {
+  register(b) {
+    const nick = cleanNick(b.nick), key = nick.toLowerCase(), pass = String(b.pass == null ? '' : b.pass);
+    if (nick.length < 2 || key === 'jogador') return [400, { ok: false, msg: 'Escolha um apelido com pelo menos 2 letras.' }];
+    if (pass.length < 4 || pass.length > 72) return [400, { ok: false, msg: 'A senha precisa ter de 4 a 72 caracteres.' }];
+    if (DB.users[key]) return [409, { ok: false, msg: 'Esse apelido já tem conta. Use "Entrar" ou escolha outro.' }];
+    if (b.profile != null && !okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil grande demais para salvar.' }];
+    const salt = crypto.randomBytes(16).toString('hex');
+    DB.users[key] = { nick, salt, hash: passHash(pass, salt), profile: b.profile || null, created: Date.now(), updated: Date.now() };
+    const session = newSession(key); saveDb();
+    return [200, { ok: true, nick, session, profile: null }];
+  },
+  login(b) {
+    const key = cleanNick(b.nick).toLowerCase(), u = DB.users[key];
+    if (blocked(key)) return [429, { ok: false, msg: 'Muitas tentativas. Espere 10 minutos.' }];
+    const want = u ? Buffer.from(u.hash, 'hex') : crypto.randomBytes(32);
+    const got = Buffer.from(passHash(b.pass == null ? '' : b.pass, u ? u.salt : 'x'), 'hex');
+    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Apelido ou senha não conferem.' }]; }
+    fails.delete(key);
+    const session = newSession(key); saveDb();
+    return [200, { ok: true, nick: u.nick, session, profile: u.profile }];
+  },
+  me(b) {
+    const u = userOf(b.session);
+    return u ? [200, { ok: true, nick: u.nick, profile: u.profile }] : [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
+  },
+  save(b) {
+    const u = userOf(b.session);
+    if (!u) return [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
+    if (!okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil inválido ou grande demais.' }];
+    u.profile = b.profile; u.updated = Date.now(); saveDb();
+    return [200, { ok: true }];
+  },
+  logout(b) { delete DB.sessions[sha(b.session || '')]; saveDb(); return [200, { ok: true }]; }
+};
 
 /* ---------- salas ---------- */
 const rooms = new Map();
@@ -81,7 +160,7 @@ const isOnline = m => m.waiters.size > 0 || Date.now() - m.seen < 6000; // está
 function roomInfo(room, me) {
   const list = present(room);
   return {
-    code: room.code, state: room.state, gameId: room.gameId,
+    code: room.code, state: room.state, gameId: room.gameId, pub: !!room.pub, startsIn: room.startAt ? Math.max(0, room.startAt - Date.now()) : 0,
     players: list.map(m => ({ nick: m.nick, online: isOnline(m), you: m === me, host: m === list[0], seated: m.seat >= 0 })),
     youHost: list[0] === me, max: NSEATS
   };
@@ -141,8 +220,11 @@ function viewFor(room, v, fx) {
 
 /* ---------- partida ---------- */
 function startGame(room) {
+  clearTimeout(room.timer); room.timer = null; room.startAt = 0;
+  if (room.state !== 'lobby' || rooms.get(room.code) !== room) return;
   const humans = present(room).slice(0, NSEATS);
-  E.newGame({ stack: room.stack, hpl: room.hpl, styles: BOT_STYLES });
+  if (!humans.length) { rooms.delete(room.code); return; }
+  E.newGame({ stack: room.stack, hpl: room.hpl, styles: room.styles || BOT_STYLES });
   room.G = E.state(); room.gameId++; room.over = false; room.holeLog = {};
   room.seats = [];
   // humanos em assentos sorteados; os lugares vagos ficam com os bots
@@ -206,6 +288,11 @@ function act(room, i, a) {
 }
 function endGame(room) {
   clearTimeout(room.timer); room.timer = null;
+  if (room.pub) { // mesa de departamento: acabou, fecha (quem quiser joga outra); fica 5 min só para ninguém perder a tela final
+    room.state = 'closed'; pushRoom(room);
+    room.timer = setTimeout(() => rooms.delete(room.code), 5 * 60e3); room.timer.unref();
+    return;
+  }
   room.state = 'lobby'; room.members.forEach(m => { m.seat = -1; m.away = false; });
   room.members = room.members.filter(m => !m.left);
   if (!room.members.length) { rooms.delete(room.code); return; }
@@ -237,15 +324,19 @@ setInterval(() => { // presença: avisa a sala quando alguém cai ou volta
 }, 3000).unref();
 
 /* ---------- HTTP ---------- */
+// O jogo pode estar hospedado em outro endereço (Netlify, GitHub Pages) e falar com este servidor: por isso o CORS aberto.
+// Não há cookies: quem se identifica manda o próprio token no corpo do pedido.
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
 function json(res, code, obj) {
+  if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(obj);
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+  res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) }, CORS));
   res.end(body);
 }
-function readBody(req) {
+function readBody(req, max) {
   return new Promise((resolve, reject) => {
     let size = 0; const parts = [];
-    req.on('data', c => { size += c.length; if (size > 4096) { reject(new Error('grande')); req.destroy(); } else parts.push(c); });
+    req.on('data', c => { size += c.length; if (size > (max || 4096)) { reject(new Error('grande')); req.destroy(); } else parts.push(c); });
     req.on('end', () => { try { resolve(parts.length ? JSON.parse(Buffer.concat(parts).toString('utf8')) : {}); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -262,9 +353,28 @@ const API = {
     if (r.err) return [503, { ok: false, msg: r.err }];
     return [200, { ok: true, room: r.room.code, token: r.member.token }];
   },
+  sit(b) { // mesa de departamento: senta com quem escolheu a mesma mesa; depois de uma espera curta os bots completam
+    const id = String(b.table || '').slice(0, 80);
+    if (!id) return [400, { ok: false, msg: 'Mesa inválida.' }];
+    let room = Array.from(rooms.values()).find(r => r.pub === id && r.state === 'lobby' && present(r).length < NSEATS), m;
+    if (room) m = addMember(room, b.nick);
+    else {
+      const r = createRoom(b.nick);
+      if (r.err) return [503, { ok: false, msg: r.err }];
+      room = r.room; m = r.member; room.pub = id;
+      const stack = Math.floor(Number(b.stack)), hpl = Math.floor(Number(b.hpl));
+      room.stack = stack >= 200 && stack <= 1000000 ? stack : 1000;
+      room.hpl = hpl >= 2 && hpl <= 30 ? hpl : 5;
+      room.styles = Array.isArray(b.styles) && b.styles.length === 3 && b.styles.every(s => BOT_STYLES.indexOf(s) >= 0) ? b.styles.slice() : null;
+      room.startAt = Date.now() + PUB_WAIT_MS / SPEED;
+      room.timer = wait(() => startGame(room), PUB_WAIT_MS);
+    }
+    if (present(room).length >= NSEATS) startGame(room); else pushRoom(room);
+    return [200, { ok: true, room: room.code, token: m.token }];
+  },
   join(b) {
     const room = rooms.get(String(b.room || '').toUpperCase().trim());
-    if (!room) return [404, { ok: false, msg: 'Sala não encontrada. Confira o código.' }];
+    if (!room || room.pub) return [404, { ok: false, msg: 'Sala não encontrada. Confira o código.' }];
     if (room.state !== 'lobby') return [409, { ok: false, msg: 'Essa sala já está no meio de uma partida. Espere acabar e entre de novo.' }];
     if (present(room).length >= NSEATS) return [409, { ok: false, msg: 'A sala está cheia (4 lugares).' }];
     const m = addMember(room, b.nick);
@@ -275,6 +385,7 @@ const API = {
     const { room, m } = find(b.room, b.token);
     if (!m) return [404, { ok: false, msg: 'Sala não encontrada.' }];
     if (room.state !== 'lobby') return [409, { ok: false, msg: 'A partida já começou.' }];
+    if (room.pub) return [409, { ok: false, msg: 'A mesa do departamento começa sozinha.' }];
     if (present(room)[0] !== m) return [403, { ok: false, msg: 'Só quem criou a sala pode começar.' }];
     room.stack = [500, 1000, 2000, 5000].indexOf(Number(b.stack)) >= 0 ? Number(b.stack) : 1000;
     room.hpl = [3, 5, 8].indexOf(Number(b.hpl)) >= 0 ? Number(b.hpl) : 5;
@@ -326,7 +437,13 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return; }
   if (req.method === 'GET' && p === '/api/ping') return json(res, 200, { ok: true, app: 'poker-office', rooms: rooms.size });
+  if (req.method === 'POST' && p.indexOf('/api/conta/') === 0 && Object.prototype.hasOwnProperty.call(ACCOUNT, p.slice(11))) {
+    readBody(req, PROFILE_MAX + 4096).then(b => { const r = ACCOUNT[p.slice(11)](b && typeof b === 'object' ? b : {}); json(res, r[0], r[1]); })
+      .catch(() => json(res, 400, { ok: false, msg: 'Pedido inválido ou grande demais.' }));
+    return;
+  }
   if (req.method === 'POST' && p === '/api/poll') {
     readBody(req).then(b => poll(res, b && typeof b === 'object' ? b : {})).catch(() => json(res, 400, { ok: false, msg: 'Pedido inválido.' }));
     return;
@@ -339,6 +456,9 @@ const server = http.createServer((req, res) => {
   }
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Não encontrado');
 });
+loadDb();
+process.on('exit', () => { if (dbTimer) { clearTimeout(dbTimer); writeDb(); } }); // não perde o último salvamento ao fechar
+process.on('SIGINT', () => process.exit(0));
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log('Poker Office no ar.');

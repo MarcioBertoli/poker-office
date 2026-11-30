@@ -1,6 +1,12 @@
-# Servidor de salas online
+# Servidor online
 
-Com o `server.js` rodando em um computador, até 4 pessoas jogam na mesma mesa pela internet. Os lugares que sobrarem ficam com os bots. O servidor roda a partida e envia a cada jogador só as próprias cartas.
+O `server.js` transforma um computador em servidor do Poker Office. Com ele no ar, o jogo se conecta sozinho e passa a ter:
+
+- **Departamentos online:** quem senta no mesmo departamento joga junto. Depois de 10 segundos de espera, os bots completam os lugares vagos.
+- **Conta online:** apelido e senha. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho.
+- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, com fichas que valem só para a partida.
+
+Sem o servidor no ar, o jogo continua funcionando só contra os bots, como antes.
 
 O servidor não tem dependências: só precisa do Node.js.
 
@@ -23,58 +29,67 @@ Deixe essa janela aberta: fechar a janela desliga o servidor.
 
 Na primeira vez, o Windows pode perguntar se permite o Node.js na rede. Marque **Redes privadas** e clique em **Permitir**.
 
-Quem estiver no mesmo Wi-Fi ou cabo já consegue jogar abrindo o endereço "Na rede local".
+Quem estiver no mesmo Wi-Fi ou cabo já joga online abrindo o endereço "Na rede local", sem configurar mais nada.
 
-## 3. Abrir para a internet
+## 3. Ligar o site ao servidor (para ninguém digitar endereço)
 
-Para amigos em outras casas, o PC servidor precisa de um endereço público. O caminho mais simples é um túnel, que dispensa mexer no roteador.
+Para os jogadores abrirem só o site (Netlify, por exemplo) e o jogo achar o servidor sozinho, são dois passos, feitos uma única vez.
 
-### Túnel rápido da Cloudflare (grátis, sem conta)
+### 3.1 Dar um endereço fixo e seguro ao PC servidor
 
-1. Instale o `cloudflared`. No PowerShell:
+O site é `https`, e o navegador só deixa um site `https` conversar com um servidor que também seja `https`. Por isso o PC precisa de um endereço público fixo com `https`. Duas formas gratuitas:
 
-   ```powershell
-   winget install Cloudflare.cloudflared
-   ```
+| | Tailscale Funnel | Cloudflare Tunnel (nomeado) |
+| --- | --- | --- |
+| Endereço | `https://nome-do-pc.algo.ts.net`, fixo | `https://jogo.seudominio.com`, fixo |
+| Precisa de | Conta gratuita no Tailscale | Conta na Cloudflare e um domínio próprio |
+| Mexe no roteador | Não | Não |
 
-2. Com o servidor do jogo ligado, abra outro PowerShell e rode:
-
-   ```powershell
-   cloudflared tunnel --url http://localhost:3000
-   ```
-
-3. Ele mostra um endereço parecido com `https://palavras-aleatorias.trycloudflare.com`. É esse endereço que você passa para os amigos.
-
-O endereço muda toda vez que o túnel é reiniciado. Para um endereço fixo, é preciso uma conta na Cloudflare e um domínio próprio (túnel nomeado).
-
-### Alternativa: abrir a porta no roteador
-
-Dá para redirecionar a porta 3000 do roteador para o PC servidor e passar o seu IP público. Não recomendo: expõe o PC direto na internet, o IP costuma mudar e muitas operadoras nem permitem (CGNAT).
-
-## 4. Jogar
-
-1. Abra o endereço do servidor no navegador.
-2. No lobby, clique em **Jogar com amigos**.
-3. Escolha um apelido e clique em **Criar sala**. Aparece um código de 4 caracteres e um link.
-4. Mande o link (ou o código) para os amigos. Eles abrem, escolhem o apelido e clicam em **Entrar**.
-5. Quem criou a sala escolhe as fichas e a velocidade dos blinds e clica em **Começar partida**.
-
-O botão **Jogar com amigos** só aparece quando o jogo é aberto pelo endereço do servidor. No Netlify, no GitHub Pages ou abrindo o `index.html` direto, o jogo continua só contra os bots.
-
-## Como funciona
-
-- **Fichas:** cada partida online começa com as fichas escolhidas pelo anfitrião. Elas não entram nem saem da conta salário de ninguém.
-- **Tempo:** cada jogador tem 20 segundos. Passou disso, o servidor dá check ou fold.
-- **Quem cai ou fecha a aba:** o lugar continua na mesa e dá check ou fold automático. Reabrindo o jogo, a pessoa entra como jogador novo, e só na próxima partida.
-- **Fim da partida:** quando sobra um jogador com fichas (ou nenhum humano), a sala volta para a espera e o anfitrião pode começar outra.
-- **Salas:** ficam só na memória. Reiniciar o servidor derruba todas.
-
-## Mudar a porta
-
-O servidor usa a porta 3000. Para trocar, defina `PORT` antes de iniciar:
+Com o Tailscale instalado e conectado no PC servidor, o comando é:
 
 ```powershell
-$env:PORT = 8080; node server.js
+tailscale funnel 3000
+```
+
+Ele mostra o endereço `https://...ts.net` do PC. Confira o passo a passo atual na [documentação do Tailscale Funnel](https://tailscale.com/kb/1223/funnel), porque o recurso precisa ser habilitado na conta na primeira vez.
+
+O túnel rápido da Cloudflare (`cloudflared tunnel --url http://localhost:3000`) também funciona e não exige conta, mas o endereço muda a cada reinício. Serve para testar, não para deixar fixo no site.
+
+### 3.2 Colocar o endereço no jogo
+
+No `index.html`, procure a linha `const ONLINE_SERVER = '';` e coloque o endereço entre as aspas, sem barra no fim:
+
+```js
+const ONLINE_SERVER = 'https://nome-do-pc.algo.ts.net';
+```
+
+Salve, envie para o GitHub e o Netlify publica sozinho. A partir daí, quem abrir o site já entra conectado ao seu PC. Se o PC estiver desligado, o jogo abre normalmente e joga contra os bots.
+
+## 4. Como aparece para o jogador
+
+- **Departamentos:** escolhe o departamento e entra como sempre. Aparece uma fila de 10 segundos mostrando quem mais sentou; depois a mesa começa. O buy-in e o prêmio saem e entram na conta salário, como contra os bots. Desistir na fila devolve o buy-in.
+- **Conta:** o botão **Criar conta online** fica no topo do lobby. Ao criar, o progresso do aparelho vai para o servidor. Ao entrar em outro aparelho, o progresso guardado é carregado.
+- **Sala privada:** botão **Sala privada** no topo do lobby. Cria um código e um link de convite.
+
+## Onde ficam os dados
+
+As contas ficam em `dados/contas.json`, na pasta do jogo no PC servidor. Para fazer backup, copie essa pasta. Apagar o arquivo apaga todas as contas.
+
+As senhas não são gravadas: o arquivo guarda só um resumo embaralhado (scrypt) de cada uma. Mesmo assim, avise os jogadores para não reutilizarem a senha de outros serviços.
+
+As salas e mesas ficam só na memória. Reiniciar o servidor derruba as partidas em andamento; as contas continuam.
+
+## Regras da mesa online
+
+- **Tempo:** cada jogador tem 20 segundos. Passou disso, o servidor dá check ou fold.
+- **Quem cai ou fecha a aba:** o lugar continua na mesa e dá check ou fold automático.
+- **Sair no meio:** em departamento, perde o buy-in, como contra os bots.
+- **Fim:** a mesa de departamento fecha quando sobra um jogador com fichas. A sala privada volta para a espera e quem criou pode começar outra.
+
+## Mudar a porta ou a pasta de dados
+
+```powershell
+$env:PORT = 8080; $env:PO_DATA = 'D:\poker-dados'; node server.js
 ```
 
 ## Testar o servidor
@@ -83,10 +98,11 @@ $env:PORT = 8080; node server.js
 node test-online.js
 ```
 
-Sobe o servidor em uma porta livre, joga uma partida inteira com três jogadores automáticos e confere que ninguém recebe cartas alheias e que as fichas da mesa fecham.
+Sobe o servidor em uma porta livre, joga uma partida inteira com três jogadores automáticos e confere contas, departamentos, que ninguém recebe cartas alheias e que as fichas da mesa fecham.
 
 ## Limites
 
-- Não há senha nem conta: quem tiver o código da sala entra enquanto a partida não começou.
-- Os apelidos aceitam só letras, números, espaço, ponto, hífen e sublinhado.
-- O servidor foi feito para grupos de amigos, não para público aberto: não tem proteção contra abuso além de limite de salas e de tamanho dos pedidos.
+- **Saldo confiado ao navegador:** o servidor guarda o perfil que o jogo envia. Quem souber mexer no navegador consegue alterar o próprio saldo. Para um grupo de amigos resolve; para público aberto, o saldo teria de ser calculado no servidor.
+- **Uma conta, um aparelho por vez:** se a mesma conta jogar em dois aparelhos ao mesmo tempo, vale o último que salvar.
+- **Sem recuperação de senha:** quem esquecer a senha precisa que você apague a conta dele em `dados/contas.json`.
+- **Sem proteção contra abuso** além de limite de salas, de tentativas de senha e de tamanho dos pedidos. O CORS é aberto de propósito, para o site conseguir falar com o servidor.

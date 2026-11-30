@@ -16,15 +16,15 @@ runTests()
 
 ## Jogar online com amigos
 
-O `server.js` é um servidor de salas sem dependências (só Node.js). Com ele rodando, até 4 pessoas jogam na mesma mesa, e os lugares vagos ficam com os bots.
+O `server.js` é um servidor sem dependências (só Node.js). Com ele no ar, o jogo se conecta sozinho e os departamentos do lobby viram online: quem senta no mesmo departamento joga junto, e os bots completam os lugares vagos. Ele também guarda as contas (apelido e senha), com fichas, compras e conquistas, e oferece salas privadas por código.
 
 ```
 node server.js
 ```
 
-Abra `http://localhost:3000`, clique em **Jogar com amigos**, crie uma sala e passe o código. O passo a passo para deixar um PC como servidor e abrir para a internet está em [SERVIDOR.md](SERVIDOR.md).
+Abra `http://localhost:3000` e jogue. Para o site hospedado (Netlify, GitHub Pages) achar o servidor sozinho, preencha `ONLINE_SERVER` no `index.html` com o endereço `https` do PC servidor. O passo a passo está em [SERVIDOR.md](SERVIDOR.md).
 
-Aberto direto pelo arquivo ou em hospedagem estática (Netlify, GitHub Pages), o jogo funciona só contra os bots.
+Sem servidor no ar, o jogo funciona só contra os bots.
 
 ## O que tem
 
@@ -61,7 +61,7 @@ Arquivos do modo online:
 
 - O perfil é salvo só no navegador, em `localStorage` (chave `pokerOffice.v1`), sem criptografia.
 - Câmera e microfone são usados apenas para prévia local; nada é transmitido.
-- Contra os bots, o jogo não faz nenhuma requisição de rede. Em sala online, ele conversa só com o servidor de onde foi aberto, enviando o apelido e as jogadas. Os logins com Google e Facebook só carregam os SDKs oficiais se `GOOGLE_CLIENT_ID` e `FACEBOOK_APP_ID` forem preenchidos no código; os dois vêm vazios.
+- Contra os bots, o jogo não faz nenhuma requisição de rede. Com o servidor online, ele conversa só com esse servidor, enviando o apelido, as jogadas e, se houver conta, a senha no login e o perfil para ser guardado. Os logins com Google e Facebook só carregam os SDKs oficiais se `GOOGLE_CLIENT_ID` e `FACEBOOK_APP_ID` forem preenchidos no código; os dois vêm vazios.
 - A verificação de e-mail corporativo é cosmética: o código aparece na própria tela.
 
 ## Limitações conhecidas
