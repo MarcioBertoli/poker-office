@@ -225,10 +225,26 @@ async function main() {
   const st1 = g1.events.find(e => e.event === 'state'), st3 = g3.events.find(e => e.event === 'state');
   ok(st1 && st1.data.players.filter(p => p.remote).length === 1 && st1.data.players.reduce((s, p) => s + p.stack + p.total, 0) === 4000, 'mesa começou sozinha com 2 humanos e 2 bots');
   ok(st3 && st3.data.players.reduce((s, p) => s + p.stack + p.total, 0) === 8000, 'a outra mesa usa as fichas do próprio departamento');
+  /* ---------- Vagas abertas: lista, assistir e entrar no lugar de um bot ---------- */
+  const sl = (await post('salas', {})).salas || [], v1 = sl.find(v => v.code === s1.room);
+  ok(v1 && v1.kind === 'pub' && v1.state === 'playing' && v1.bots === 2 && v1.canJoin && v1.players.length === 2, 'a lista mostra a mesa em andamento com 2 bots e vaga para entrar');
+  const Hu = await reg('Hugo'), wt = await post('watch', { session: Hu.session, room: s1.room });
+  const wv = (await post('poll', { room: s1.room, token: wt.token, since: 0 })).events.find(e => e.event === 'state');
+  ok(wt.ok && wv && wv.data.watch && wv.data.players.every(p => !p.human && (p.revealed || p.hole.every(x => x === 0))) && wv.data.joinable, 'quem assiste vê a mesa sem nenhuma carta fechada');
+  ok(!(await post('act', { room: s1.room, token: wt.token, type: 'fold' })).ok, 'quem assiste não joga');
+  const hin = await post('sit', { session: Hu.session, table: 'rh|300|1000|5|misto', room: s1.room });
+  ok(hin.ok && hin.pending && hin.econ.gd === 9670, 'entrar na mesa em andamento cobra o buy-in e espera a próxima mão');
+  let seatedView = null;
+  for (let k = 0; k < 40 && !seatedView; k++) { await sleep(150); const pv = (await post('poll', { room: s1.room, token: hin.token, since: 0 })).events.find(e => e.event === 'state'); if (pv && !pv.data.watch && pv.data.players[0].human) seatedView = pv.data; }
+  ok(seatedView && seatedView.players[0].name === 'Hugo' && seatedView.players.filter(p => p.remote).length === 2, 'na mão seguinte ele assume o lugar de um bot');
+  const Iv = await reg('Ivo'), iin = await post('sit', { session: Iv.session, table: 'rh|300|1000|5|misto', room: s1.room });
+  if (iin.ok) { const back = await post('leave', { room: s1.room, token: iin.token }); ok(back.econ.gd === 10000, 'desistir antes de sentar devolve o buy-in'); }
+  else ok(/bot/.test(iin.msg), 'sem bot sobrando, a mesa recusa quem chega (' + iin.msg + ')');
+  await post('leave', { room: s1.room, token: hin.token });
   const s4 = await post('sit', { session: (await reg('Gabi')).session, table: 'rh|300|1000|5|misto' });
   ok(s4.ok && s4.room !== s1.room, 'quem chega com a mesa em andamento abre outra');
   const out = await post('leave', { room: s1.room, token: s1.token });
-  ok(out.econ.gd === 9670 && out.econ.active === null, 'sair no meio da partida perde o buy-in');
+  ok(out.econ.active === null && out.econ.gd < 10000 && out.econ.tx.filter(t => /devolvido/.test(t.label)).length === 1 && !out.econ.tx.some(t => /Prêmio/.test(t.label)), 'sair no meio da partida perde o buy-in (saldo ' + out.econ.gd + ', só conquistas entraram)');
   for (const s of [s2, s3, s4]) await post('leave', { room: s.room, token: s.token });
 
   server.close();

@@ -290,19 +290,26 @@ function send(m, event, data) { // fila numerada por jogador; quem está esperan
   if (m.q.length > 40) m.q.shift();
   Array.from(m.waiters).forEach(w => w());
 }
-function pushRoom(room) { present(room).forEach(m => send(m, 'room', roomInfo(room, m))); }
+const watchersOf = room => room.watchers || (room.watchers = []);
+function pushRoom(room) {
+  present(room).forEach(m => send(m, 'room', roomInfo(room, m)));
+  watchersOf(room).forEach(w => send(w, 'room', roomInfo(room, null)));
+}
 function pushState(room) {
   const fx = room.G.fx; room.G.fx = [];
-  present(room).forEach(m => { if (m.seat >= 0) send(m, 'state', viewFor(room, m.seat, fx)); });
+  let open = null; const openView = () => open || (open = viewFor(room, 0, fx, true)); // visão de quem assiste: nenhuma carta fechada
+  present(room).forEach(m => { if (m.seat >= 0) send(m, 'state', viewFor(room, m.seat, fx)); else if (m.pending) send(m, 'state', Object.assign({}, openView(), { pending: true })); });
+  watchersOf(room).forEach(w => send(w, 'state', openView()));
 }
 
-/* visão de um jogador: ele vira o assento 0; cartas alheias só aparecem quando reveladas */
-function viewFor(room, v, fx) {
+/* visão de um jogador: ele vira o assento 0; cartas alheias só aparecem quando reveladas.
+   watch: visão de quem só assiste (nenhuma carta fechada, ninguém é "você") */
+function viewFor(room, v, fx, watch) {
   const G = room.G, n = G.players.length;
   const rot = i => (i < 0 ? i : (i - v + n) % n);
   const players = [];
   for (let k = 0; k < n; k++) {
-    const real = (v + k) % n, p = G.players[real], mine = real === v, seat = room.seats[real];
+    const real = (v + k) % n, p = G.players[real], mine = !watch && real === v, seat = room.seats[real];
     const show = mine || p.revealed;
     players.push({
       id: k, name: p.name, human: mine, remote: !mine && !!seat, empty: !!p.empty, away: !!(seat && (seat.away || seat.left)), style: p.style, stack: p.stack,
@@ -311,14 +318,15 @@ function viewFor(room, v, fx) {
       lastAction: p.lastAction, revealed: p.revealed, won: p.won, hand: show ? p.hand : null
     });
   }
-  const me = room.seats[v];
+  const me = watch ? null : room.seats[v];
   let gameOver = null;
-  if (G.phase === 'showdown') { // quem zerou as fichas perdeu; no fim da partida, quem ficou em 1º ganhou
+  if (G.phase === 'showdown' && !watch) { // quem zerou as fichas perdeu; no fim da partida, quem ficou em 1º ganhou
     if (G.players[v].stack <= 0) gameOver = 'lose';
     else if (room.over) gameOver = me && me.placed === 1 ? 'win' : 'lose';
   }
   return {
     gameId: room.gameId, code: room.code, hpl: room.hpl, pub: room.pub || null, buy: room.pub ? 0 : room.buy || 0,
+    watch: !!watch, over: !!room.over, joinable: !!(watch && room.pub && !room.over && freeBots(room) > (room.pending || []).length),
     res: me && me.result ? Object.assign({}, me.result) : null,
     players, dealer: rot(G.dealer), sbIdx: rot(G.sbIdx), bbIdx: rot(G.bbIdx),
     handNo: G.handNo, level: G.level, sb: G.sb, bb: G.bb,
@@ -328,7 +336,7 @@ function viewFor(room, v, fx) {
     highlight: G.highlight.slice(), gameOver, tips: G.tips || 0,
     history: G.history.slice(-12).map(h => {
       const lines = h.lines.filter(l => l.t.indexOf('Suas cartas:') !== 0).map(l => ({ t: l.t, c: l.c }));
-      const mineTxt = (room.holeLog[h.no] || [])[v];
+      const mineTxt = watch ? '' : (room.holeLog[h.no] || [])[v];
       if (mineTxt) lines.splice(Math.min(3, lines.length), 0, { t: 'Suas cartas: ' + mineTxt, c: 'sys' });
       return { no: h.no, sb: h.sb, bb: h.bb, lines };
     }),
@@ -364,8 +372,22 @@ function startGame(room) {
   pushRoom(room);
   beginHand(room);
 }
+// lugares de bot ainda na partida (mesa de departamento): é neles que entra quem chega com a mesa em andamento
+const botSeats = room => room.G ? room.G.players.map((p, s) => s).filter(s => !room.seats[s] && !room.G.players[s].out && !room.G.players[s].empty) : [];
+const freeBots = room => botSeats(room).length;
+function seatPending(room) { // entre uma mão e outra: quem pagou para entrar assume o lugar de um bot, com as fichas iniciais da mesa
+  room.pending = (room.pending || []).filter(m => !m.left && m.pending);
+  room.pending.slice().forEach(m => {
+    const s = botSeats(room)[0]; if (s === undefined) return; // sem bot na mesa: espera (o buy-in volta se a mesa acabar)
+    const p = room.G.players[s];
+    room.seats[s] = m; m.seat = s; m.pending = false;
+    p.name = m.nick; p.human = true; p.style = 'equilibrado'; p.stack = room.stack; p.lastAction = null;
+    room.pending.splice(room.pending.indexOf(m), 1);
+  });
+}
 function beginHand(room) {
   E.use(room.G, room.hpl);
+  if (room.pending && room.pending.length) { seatPending(room); pushRoom(room); }
   room.handStart = room.G.players.map(p => p.stack); // para desempatar quem cai na mesma mão
   E.startHand();
   room.holeLog[room.G.handNo] = room.G.players.map(p => (p.out ? '' : E.cardsText(p.hole)));
@@ -444,6 +466,7 @@ function settleHand(room) {
   touched.forEach(m => { const u = DB.users[m.user]; if (u && !m.left) { send(m, 'conta', { econ: econOf(u), fresh: m.fresh || [] }); m.fresh = []; } });
 }
 function forfeit(room, m) { // saiu no meio da partida: perde a entrada
+  if (m.pending) { m.pending = false; refundSeat(room, m, 'Saiu antes de entrar na mesa: buy-in devolvido'); return; } // ainda não tinha sentado
   if (room.state !== 'playing' || m.seat < 0 || m.forfeit || m.placed) return;
   m.forfeit = true;
   const u = DB.users[m.user]; if (!u) return;
@@ -479,11 +502,18 @@ function act(room, i, a) {
 function endGame(room) {
   clearTimeout(room.timer); room.timer = null;
   if (room.pub) { // mesa de departamento: acabou, fecha (quem quiser joga outra); fica 5 min só para ninguém perder a tela final
+    (room.pending || []).forEach(m => { // pagou para entrar e a mesa acabou antes de abrir lugar: devolve
+      if (m.left || !m.pending) return;
+      m.pending = false; refundSeat(room, m, 'A mesa acabou antes de você entrar: buy-in devolvido');
+      const u = DB.users[m.user]; if (u) send(m, 'conta', { econ: econOf(u), fresh: [] });
+    });
+    room.pending = [];
     room.state = 'closed'; pushRoom(room);
     room.timer = setTimeout(() => rooms.delete(room.code), 5 * 60e3); room.timer.unref();
     return;
   }
   room.state = 'lobby'; room.over = false; room.buy = 0; room.pot = 0; room.paidOut = 0;
+  watchersOf(room).forEach(w => send(w, 'room', roomInfo(room, null))); room.watchers = []; // a partida acabou: quem assistia volta para o lobby
   room.members.forEach(m => { m.seat = -1; m.away = false; m.paid = 0; m.placed = 0; m.forfeit = false; m.result = null; });
   room.members = room.members.filter(m => !m.left);
   if (!room.members.length) { rooms.delete(room.code); return; }
@@ -511,6 +541,7 @@ setInterval(() => { // presença: avisa a sala quando alguém cai ou volta
   rooms.forEach(room => {
     let changed = false;
     present(room).forEach(m => { const on = isOnline(m); if (on !== m.wasOnline) { m.wasOnline = on; changed = true; } });
+    if (room.watchers) room.watchers = room.watchers.filter(w => w.waiters.size > 0 || Date.now() - w.seen < 60e3); // quem parou de assistir sem avisar
     if (changed) pushRoom(room);
   });
 }, 3000).unref();
@@ -536,8 +567,20 @@ function readBody(req, max) {
 function find(code, token) {
   const room = rooms.get(String(code || '').toUpperCase().trim());
   if (!room) return {};
-  const m = room.members.find(x => !x.left && x.token === token);
+  const m = room.members.find(x => !x.left && x.token === token) || watchersOf(room).find(x => x.token === token);
   return { room, m };
+}
+function salaInfo(room) { // uma linha da lista "Vagas abertas" do lobby
+  const list = present(room).filter(m => !m.pending), playing = room.state === 'playing', G = room.G;
+  if (!list.length) return null;
+  const inGame = playing ? room.seats.filter((m, s) => m && !m.left && !m.forfeit && !m.placed && !G.players[s].out) : list;
+  const o = { code: room.code, state: room.state, players: inGame.map(m => m.nick), watchers: watchersOf(room).length, hand: playing ? G.handNo : 0 };
+  if (room.pub) {
+    const bots = playing ? freeBots(room) : 0;
+    return Object.assign(o, { kind: 'pub', table: room.pub, bots, startsIn: room.startAt ? Math.max(0, room.startAt - Date.now()) : 0,
+      canJoin: playing ? !room.over && bots > (room.pending || []).length : list.length < NSEATS });
+  }
+  return Object.assign(o, { kind: 'priv', host: list[0].nick, buy: playing ? room.buy || 0 : 0, canJoin: !playing && list.length < NSEATS });
 }
 const NEED_LOGIN = [401, { ok: false, msg: 'Entre na sua conta para jogar online.' }];
 const API = {
@@ -558,10 +601,21 @@ const API = {
       if (r.pub === id) return [200, { ok: true, room: r.code, token: old.token, econ: econOf(u) }];
       return [409, { ok: false, msg: 'Você já está sentado no departamento ' + ECO.Platform.table(r.pub).name + '. Saia de lá antes.' }];
     }
+    // entrar numa mesa já em andamento (pela lista "Vagas abertas"): assume o lugar de um bot na próxima mão
+    const run = b.room ? rooms.get(String(b.room).toUpperCase().trim()) : null;
+    if (b.room && (!run || run.pub !== id || run.state !== 'playing' || run.over || freeBots(run) <= (run.pending || []).length))
+      return [409, { ok: false, msg: 'Essa mesa já acabou ou não tem mais lugar de bot para você entrar.', econ: econOf(u) }];
     econOf(u);
     if (u.profile.active) refundPub(u, 'Mesa interrompida: buy-in devolvido'); // marca de mesa que não existe mais
     const j = eco(u, Pl => Pl.join(id)).r;
     if (!j.ok) return [409, { ok: false, msg: j.msg, econ: econOf(u) }];
+    if (run) {
+      const w = watchersOf(run).findIndex(x => x.user === key); if (w >= 0) run.watchers.splice(w, 1); // estava assistindo: agora vai jogar
+      const pm = addMember(run, key); pm.pending = true; (run.pending = run.pending || []).push(pm);
+      u.profile.active.room = run.code; pm.paid = u.profile.active.cost; saveDb();
+      pushRoom(run);
+      return [200, { ok: true, room: run.code, token: pm.token, pending: true, econ: econOf(u) }];
+    }
     let room = Array.from(rooms.values()).find(r => r.pub === id && r.state === 'lobby' && present(r).length < NSEATS), m;
     if (room) m = addMember(room, key);
     else {
@@ -633,9 +687,31 @@ const API = {
     pushState(room);
     return [200, { ok: true }];
   },
+  salas() { // lista do lobby: salas privadas e mesas de departamento abertas agora
+    const out = [];
+    rooms.forEach(room => { if (room.state !== 'closed' && rooms.get(room.code) === room) { const s = salaInfo(room); if (s) out.push(s); } });
+    out.sort((a, b) => (a.state === 'lobby' ? 0 : 1) - (b.state === 'lobby' ? 0 : 1)); // quem ainda está esperando gente aparece primeiro
+    return [200, { ok: true, salas: out.slice(0, 40) }];
+  },
+  watch(b) { // assistir uma mesa: recebe a mesa sem nenhuma carta fechada
+    const key = keyOf(b.session); if (!key) return NEED_LOGIN;
+    const room = rooms.get(String(b.room || '').toUpperCase().trim());
+    if (!room || room.state === 'closed') return [404, { ok: false, msg: 'Essa mesa já acabou.' }];
+    const mine = room.members.find(x => x.user === key && !x.left);
+    if (mine) return [200, { ok: true, room: room.code, token: mine.token, pub: room.pub || null, seated: true }]; // já está nela: volta para o lugar
+    const ws = watchersOf(room);
+    let w = ws.find(x => x.user === key);
+    if (!w) {
+      if (ws.length >= 20) return [409, { ok: false, msg: 'Já tem gente demais assistindo essa mesa.' }];
+      w = { token: crypto.randomBytes(18).toString('hex'), user: key, nick: cleanNick(DB.users[key].nick), watch: true, waiters: new Set(), q: [], seq: 1, seen: Date.now(), seat: -1 };
+      ws.push(w);
+    }
+    return [200, { ok: true, room: room.code, token: w.token, pub: room.pub || null, state: room.state }];
+  },
   leave(b) {
     const { room, m } = find(b.room, b.token);
     if (!m) return [200, { ok: true }];
+    if (m.watch) { const ws = watchersOf(room), i = ws.indexOf(m); if (i >= 0) ws.splice(i, 1); return [200, { ok: true }]; } // só assistia
     leave(room, m);
     const u = DB.users[m.user];
     return [200, { ok: true, econ: u ? econOf(u) : null }];
@@ -648,8 +724,9 @@ function poll(res, b) { // long-polling: responde assim que houver novidade, ou 
   m.seen = Date.now(); m.away = false;
   const since = Math.floor(Number(b.since)) || 0;
   if (since <= 0 || since > m.seq || (m.q.length && since < m.q[0].n - 1)) { // primeira vez, ou perdeu avisos: manda a situação atual inteira
-    const ev = [{ event: 'room', data: roomInfo(room, m) }];
+    const ev = [{ event: 'room', data: roomInfo(room, m.watch ? null : m) }];
     if (room.state === 'playing' && m.seat >= 0) ev.push({ event: 'state', data: viewFor(room, m.seat, []) });
+    else if (room.state === 'playing' && (m.watch || m.pending)) ev.push({ event: 'state', data: Object.assign(viewFor(room, 0, [], true), m.pending ? { pending: true } : {}) });
     return json(res, 200, { ok: true, seq: m.seq, events: ev });
   }
   const reply = () => json(res, 200, { ok: true, seq: m.seq, events: m.q.filter(e => e.n > since).map(e => ({ event: e.event, data: e.data })) });

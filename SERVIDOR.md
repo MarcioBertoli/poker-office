@@ -4,7 +4,8 @@ O `server.js` transforma um computador em servidor do Poker Office. Com ele no a
 
 - **Departamentos online:** quem senta no mesmo departamento joga junto. Depois de 10 segundos de espera, os bots completam os lugares vagos.
 - **Login:** a tela inicial pede nome e senha (ou o cadastro), e também oferece entrar com Google ou Facebook. É esse nome que aparece na mesa e nas salas. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho. Depois de entrar, cada um entra na sua empresa pela aba **Empresas**, e o ranking mostra as empresas mais ricas no topo.
-- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, de 2 a 4 jogadores, sem bots. Quem cria escolhe a entrada (100 a 10.000 fichas), que sai da conta salário de cada um; quem ganha leva o pote.
+- **Vagas abertas:** no topo do lobby aparecem as salas privadas e as mesas de departamento abertas agora (ou um aviso, se não houver nenhuma). Dá para entrar numa sala privada sem digitar o código, assistir qualquer partida em andamento (sem ver cartas fechadas) e entrar numa mesa de departamento que está jogando com bots: você paga o buy-in e, na mão seguinte, assume o lugar de um bot com as fichas iniciais da mesa. Se a mesa acabar antes, ou se você desistir antes de sentar, o buy-in volta.
+- **Sala privada:** mesa com código de 4 caracteres, de 2 a 4 jogadores, sem bots. Ela também aparece em Vagas abertas, então qualquer um com conta pode entrar enquanto houver lugar. Quem cria escolhe a entrada (100 a 10.000 fichas), que sai da conta salário de cada um; quem ganha leva o pote.
 
 ## Fichas: uma carteira só
 

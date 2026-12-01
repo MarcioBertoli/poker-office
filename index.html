@@ -9,7 +9,7 @@
   --bg:#06110d; --panel:#0c1c16; --line:rgba(255,255,255,.09);
   --gold:#f2c94c; --gold2:#b8862b; --green:#1faa59; --yellow:#ffd23f; --blue:#2b59c3;
   --txt:#eef4ef; --mut:#93a89c; --red:#e5484d;
-  --card:clamp(40px,5.2vw,66px);
+  --card:clamp(36px,min(5.2vw,calc((100dvh - 296px) * .115)),66px); /* a carta acompanha a altura da mesa também: tela larga e baixa não joga o pote em cima das suas cartas */
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -407,6 +407,10 @@ aside h2{margin:0;padding:11px 14px;font-size:12px;letter-spacing:.16em;text-tra
 .art .flag.live{background:#e5484d;display:flex;align-items:center;gap:5px}
 .art .flag.live::before{content:"";width:7px;height:7px;border-radius:50%;background:#fff;animation:livedot 1.2s ease-in-out infinite}
 @keyframes livedot{50%{opacity:.25}}
+.xp.vaga{cursor:default}.xp.vaga:hover .art{transform:none}
+.vg-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}.vg-b .sbtn{padding:6px 10px;font-size:12px}.vg-b small{color:var(--mut);font-size:12px}
+.art .flag.wait{background:#2b59c3}
+.watchbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;font-size:14px}.watchbar span{flex:1;min-width:200px}.watchbar .btn{width:auto;padding:10px 18px;margin:0}
 .xp .me2{font-size:12px;color:var(--mut);margin-top:3px}
 .cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:12px 0}
 #cf-sum{background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.6;margin-bottom:12px}
@@ -956,6 +960,7 @@ body.hist #app aside{transform:none}
 /* pote acima das cartas comunitárias, para nunca cobrir as suas cartas */
 :is(#app,#pipapp) #board{top:47.5%}:is(#app,#pipapp) #pot{top:calc(47.5% + var(--card)*.7 + 5px);bottom:auto}:is(#app,#pipapp) .felt .logo{left:41%;transform:translate(-50%,-12px) scale(.9)}
 @media (min-width:901px){:is(#app,#pipapp) #table{width:min(100%,calc((100dvh - 286px)*1.62))}}
+/* janela larga e baixa (menos de 620 px de altura): cartas menores e pote compacto, para o pote não cair em cima das suas cartas */@media (min-width:901px) and (max-height:620px){:root{--card:clamp(28px,min(5.2vw,calc((100dvh - 296px) * .115)),66px)}#pot .pile{display:none}:is(#app,#pipapp) #pot .potl{padding:2px 10px;font-size:12px}:is(#app,#pipapp) #pot .tot{font-size:14px}:is(#app,#pipapp) #pot{top:calc(47.5% + var(--card)*.7 + 2px)}}
 @media (max-width:900px){:is(#app,#pipapp) #board{top:55%}:is(#app,#pipapp) #pot{top:calc(55% + var(--card)*.7 + 6px);bottom:auto}}
 body.mini :is(#app,#pipapp) #board{top:46%}body.mini :is(#app,#pipapp) #pot{top:calc(46% + var(--card)*.7 + 4px)}body.mini .felt .logo{display:none}
 /* mini mesa: mesmo visual limpo, cabendo na janela sem barras de rolagem */
@@ -2963,7 +2968,7 @@ if (typeof document !== 'undefined') (function () {
       const won = new Set(); G.results.forEach(r => r.winners.forEach(w => won.add(w.i)));
       const bust = G.players.filter(p => !p.out && p.hand && p.stack <= 0), me = G.players[0];
       if (bust.length) extra = ' ' + fill(any(SAY.bust), bust[0].name);                       // quebrou: demitido
-      else if (me.hand && !won.has(0)) extra = ' ' + any(SAY.lose);                           // você perdeu o showdown
+      else if (!UI.watch && me.hand && !won.has(0)) extra = ' ' + any(SAY.lose);                           // você perdeu o showdown
       else if (G.players.some(p => p.hand && !won.has(p.id) && scoreCat(p.hand.score) >= 2)) extra = ' ' + any(SAY.badbeat);
     }
     dealerSay(parts.map(x => x.s).join(' ') + extra);
@@ -3013,7 +3018,7 @@ if (typeof document !== 'undefined') (function () {
   const HELP_BTN = '<button class="sbtn" id="help-btn" title="Ver o ranking das mãos (tecla H)">? Ranking das mãos</button>';
   function myHandInfo() { // o que as cartas do humano estão formando agora
     const p = G.players[0];
-    if (p.out || p.hole.length !== 2 || UI.shuffling) return null;
+    if (UI.watch || p.out || p.hole.length !== 2 || UI.shuffling) return null;
     const lvl = handLevel(p.hole, G.board);
     const mark = (p.folded || G.phase === 'showdown') ? [] : coreCards(G.board.length >= 3 ? bestHand(p.hole.concat(G.board)).cards : p.hole);
     let draw = '';
@@ -3043,14 +3048,23 @@ if (typeof document !== 'undefined') (function () {
   function raiseLabel(L, v) {
     return '<b>' + (v >= L.maxTo ? 'All-in' : (L.isBet ? 'Bet' : 'Raise para')) + '</b><i>' + fmt(v) + '</i>';
   }
+  function watchBar() { // quem assiste (ou pagou e espera a próxima mão) não tem botões de jogada
+    const tb = UI.table, wait = UI.pendingSeat;
+    return '<div class="watchbar"><span>' + (wait ? '⏳ Você entra na próxima mão, no lugar de um bot, com as fichas iniciais da mesa.'
+      : '👀 Você está assistindo' + (G.phase === 'betting' ? ': vez de <b>' + esc(G.players[G.toAct].name) + '</b>' : '') + '. Ninguém vê as cartas fechadas.') + '</span>' +
+      (!wait && G.joinable && ON.ranked ? '<button class="btn raise" data-wjoin="1">Entrar na mesa (' + fmt(tb.buy + tb.fee) + ')</button>' : '') +
+      '<button class="btn fold" data-wleave="1">' + (wait ? 'Desistir (o buy-in volta)' : 'Parar de assistir') + '</button></div>';
+  }
   function renderControls() {
     const el = $('controls');
-    el.classList.toggle('myturn', G.phase === 'betting' && G.toAct === 0 && !UI.shuffling);
+    el.classList.toggle('myturn', !UI.watch && G.phase === 'betting' && G.toAct === 0 && !UI.shuffling);
+    if (UI.watch && G.phase !== 'showdown') { el.innerHTML = watchBar(); UI.L = null; return; }
     if (G.phase === 'showdown') {
       const rows = G.results.map(r => '<div class="rr">' + r.label + ' (' + fmt(r.amount) + '): ' + r.winners.map(w =>
         '<b>' + G.players[w.i].name + '</b> ' + 'ganhou' + ' <b>' + fmt(w.amount) + '</b>' +
         (r.uncontested ? ' — todos desistiram' : ' com ' + w.handName)).join(' · ') + '</div>').join('');
       const me = G.players[0]; let tip = '';
+      if (UI.watch) { el.innerHTML = '<div class="results">' + rows + '</div>' + watchBar(); UI.L = null; return; }
       if (me.won > 0 && UI.tipped !== G.handNo && !G.gameOver) {
         const opts = [...new Set([G.bb, round5(Math.max(2 * G.bb, me.won * 0.05))])].filter(a => a <= me.won && a < me.stack);
         if (opts.length) tip = '<div class="tiprow">' + SAY.tipAsk + ' ' + opts.map(a => '<button class="sbtn" data-tip="' + a + '">' + fmt(a) + ' fichas</button>').join('') + '</div>';
@@ -3176,7 +3190,7 @@ if (typeof document !== 'undefined') (function () {
       UI.counted = G.handNo;
       const h = G.players[0], sd = !G.results[0].uncontested;
       if (!UI.online && !UI.table.practice) Platform.handEnd({ won: h.won > 0, amount: h.won, cat: h.won > 0 && sd && h.hand ? scoreCat(h.hand.score) : -1 }); // online, quem registra a mão é o servidor; treino não conta
-      if (h.won > 0) { UI.streak++; UI.cele = h.won >= 20 * G.bb ? 'big' : 'win'; } else { UI.streak = 0; if (sd && h.hand) UI.cele = 'lose'; }
+      if (UI.watch) { /* assistindo: o pote não é seu */ } else if (h.won > 0) { UI.streak++; UI.cele = h.won >= 20 * G.bb ? 'big' : 'win'; } else { UI.streak = 0; if (sd && h.hand) UI.cele = 'lose'; }
       if (G.gameOver && UI.online) UI.res = G.res ? { tb: UI.table, place: G.res.place, prize: G.res.prize } : null; // prêmio já pago pelo servidor
       else if (G.gameOver && !UI.table.practice) UI.res = Platform.settle(G.gameOver === 'win' ? 1 : G.players.slice(1).filter(p => p.stack > 0).length + 1);
     }
@@ -3281,6 +3295,7 @@ if (typeof document !== 'undefined') (function () {
     newGame(r.tb); UI.seatKey = ''; beginHand();
   }
   function leaveTable() {
+    if (UI.watch) { const wait = UI.pendingSeat; onlineLeave(); UI.msg = wait ? 'Você desistiu de entrar na mesa e o buy-in voltou para a sua conta.' : 'Você parou de assistir.'; return showLobby('mesas'); }
     if (!UI.leaving) { UI.leaving = true; renderInfo(); return; }
     clr(UI.timer);
     if (UI.online) { // sair no meio perde a entrada (o servidor acerta a conta)
@@ -3548,7 +3563,11 @@ if (typeof document !== 'undefined') (function () {
           es.fails = 0; es.since = d.seq;
           for (const ev of d.events) {
             if (ON.es !== es) return;
-            if (ev.event === 'room') { ON.info = ev.data; ON.deadline = Date.now() + (ev.data.startsIn || 0); if (!$('online').hidden) renderOnline(); }
+            if (ev.event === 'room') {
+              ON.info = ev.data; ON.deadline = Date.now() + (ev.data.startsIn || 0);
+              if ((UI.watch || ON.watching) && ev.data.state !== 'playing') return onlineDrop(UI.pendingSeat ? 'A mesa acabou antes de você entrar. O buy-in voltou para a sua conta.' : 'A partida que você assistia terminou.');
+              if (!$('online').hidden) renderOnline();
+            }
             else if (ev.event === 'state') onlineState(ev.data);
             else if (ev.event === 'conta') { applyEcon(ev.data.econ, ev.data.fresh); if (!$('lobby').hidden && !UI.online) renderLobby(); } // saldo novo: entrada, prêmio, meta, conquista
             else if (ev.event === 'bye') return onlineDrop('');
@@ -3564,7 +3583,7 @@ if (typeof document !== 'undefined') (function () {
     };
     loop();
   }
-  function onlineReset() { clearInterval(ON.tickI); ON.tickI = null; ON.es = null; ON.room = null; ON.token = null; ON.info = null; ON.busy = false; ON.gameId = -1; ON.done = false; ON.ranked = null; }
+  function onlineReset() { UI.watch = false; UI.pendingSeat = false; ON.watching = false; clearInterval(ON.tickI); ON.tickI = null; ON.es = null; ON.room = null; ON.token = null; ON.info = null; ON.busy = false; ON.gameId = -1; ON.done = false; ON.ranked = null; }
   function onlineDrop(msg) { // a sala acabou do lado do servidor (que já acertou a conta salário)
     if (UI.online && ON.done) { ON.es = null; ON.room = null; return; } // partida já encerrada: só para de escutar; a tela final continua
     const atTable = UI.online, waiting = !!ON.ranked && !atTable;
@@ -3579,6 +3598,33 @@ if (typeof document !== 'undefined') (function () {
   }
   function onlineAct(type, amount) { clr(UI.nag); onApi('act', { room: ON.room, token: ON.token, type, amount }); }
   function onlineAgain() { UI.online = false; showLobby('mesas'); onlineOpen(); } // fim da partida na sala privada: volta para a sala, ainda conectado
+  function onlineWatch(code) { // assistir uma mesa da lista "Vagas abertas"
+    if (UI.online || ON.room) onlineLeave();
+    onApi('watch', { session: ACC.session, room: code }).then(r => {
+      if (!r.ok) { UI.msg = r.msg || 'Não deu para assistir essa mesa.'; return showLobby('mesas'); }
+      const tb = r.pub ? Platform.table(r.pub) || null : null;
+      ON.ranked = tb; ON.watching = !r.seated; onlineConnect(r.room, r.token); ON.ranked = tb;
+    });
+  }
+  function onlineJoinCode(code) { // entrar numa sala privada da lista, sem digitar o código
+    if (UI.online || ON.room) onlineLeave();
+    ON.code = code; onlineOpen(code); ON.busy = true; renderOnline();
+    onApi('join', { session: ACC.session, room: code }).then(r => {
+      ON.busy = false;
+      if (!r.ok) { ON.err = r.msg || 'Não deu para entrar nessa sala.'; return renderOnline(); }
+      onlineConnect(r.room, r.token);
+    });
+  }
+  function onlineSitRun(tb, code) { // entrar numa mesa de departamento em andamento: paga o buy-in e assume o lugar de um bot na próxima mão
+    if (!tb) return;
+    if (Platform.P.gd < tb.buy + tb.fee) { UI.msg = 'Saldo insuficiente: a mesa ' + tb.name + ' custa ' + fmt(tb.buy + tb.fee) + ' fichas. Bata o ponto ou compre um pacote na Conta salário.'; return showLobby('mesas'); }
+    onApi('sit', { session: ACC.session, table: tb.id, room: code }).then(r => {
+      if (r.econ) applyEcon(r.econ);
+      if (!r.ok) { UI.msg = r.msg || 'Não deu para entrar nessa mesa.'; if (UI.online) onlineLeave(); return showLobby('mesas'); }
+      if (ON.room && ON.room !== r.room) onlineLeave();
+      ON.ranked = tb; onlineConnect(r.room, r.token); ON.ranked = tb; ON.watching = false;
+    });
+  }
   function queueTick(tb) { // fila do departamento: redesenha a contagem regressiva
     clearInterval(ON.tickI); ON.tickI = setInterval(() => { if (ON.ranked === tb && !UI.online && !$('online').hidden) renderOnline(); }, 500);
   }
@@ -3606,6 +3652,8 @@ if (typeof document !== 'undefined') (function () {
       UI.seen.clear(); UI.histSig = ''; UI.openHands.clear(); UI.seatKey = '';
     }
     if (ON.done || !UI.online) return; // já caiu desta partida (ou voltou para a sala): ignora o resto dela
+    if (!!s.watch !== !!UI.watch) { UI.watch = !!s.watch; UI.seatKey = ''; ON.hand = -1; UI.seen.clear(); } // assistindo <-> sentou na mesa
+    UI.pendingSeat = !!s.pending;
     const fresh = ON.hand !== s.handNo;
     HANDS_PER_LEVEL = s.hpl || 5; G = s;
     if (fresh) { // mão nova: o dealer embaralha, como na mesa contra os bots
@@ -3686,7 +3734,8 @@ if (typeof document !== 'undefined') (function () {
       '<b class="tb-n"><i>' + t.sym + '</i><span>' + esc(t.name) + '</span></b>' +
       '<span class="tb-rail"><span class="tb-felt"><i class="tb-cd"></i><i class="tb-cd"></i><i class="tb-cd"></i><i class="tb-ch"></i><i class="tb-ch c2"></i></span>' +
       occ.map((o, k) => '<i class="tb-s p' + k + (o ? ' on' : '') + '" style="--sc:' + sc[(h + k) % 4] + '"></i>').join('') + '</span>' +
-      '<span class="tb-i"><small>Buy-in' + (flag || '') + '</small><strong>' + (t.buy ? fmt(t.buy) : 'Grátis') + '</strong><small>Maior prêmio</small><strong class="g">' + (top ? fmt(top) : (price || '—')) + '</strong></span></div>';
+      (t.info ? '<span class="tb-i"><small>' + t.info[0] + (flag || '') + '</small><strong>' + t.info[1] + '</strong><small>' + t.info[2] + '</small><strong class="g">' + t.info[3] + '</strong></span></div>'
+        : '<span class="tb-i"><small>Buy-in' + (flag || '') + '</small><strong>' + (t.buy ? fmt(t.buy) : 'Grátis') + '</strong><small>Maior prêmio</small><strong class="g">' + (top ? fmt(top) : (price || '—')) + '</strong></span></div>');
   }
   function deptCard(d, nLive) {
     return '<button class="xp" data-view="' + d.id + '">' + artHTML(d, '', fmt(d.buy)) + '<div class="ti">' + esc(d.name) + '</div><div class="me">' + tierTag(d.buy) + '</div><div class="me2"><span>' + (nLive ? nLive + (nLive === 1 ? ' mesa ao vivo' : ' mesas ao vivo') : 'abra a primeira mesa') + '</span></div></button>';
@@ -3701,28 +3750,62 @@ if (typeof document !== 'undefined') (function () {
   function rail(title, sub, cards) {
     return '<div class="rowh"><h2>' + title + '</h2><small>' + sub + '</small></div>' + (cards.length ? '<div class="rail">' + cards.join('') + '</div>' : '<p class="note" style="margin-top:0">Nenhuma mesa nesta faixa de aposta agora. Abra uma em um setor dessa faixa.</p>');
   }
+  /* Vagas abertas: mesas de verdade, vindas do servidor (salas privadas e mesas de departamento) */
+  function vagasBox(dept) { // caixa que se atualiza sozinha a cada poucos segundos (sem redesenhar o lobby)
+    if (!UI.vagasT || Date.now() - UI.vagasT > 4000) setTimeout(vagasLoad, 0);
+    return '<div class="rowh"><h2>Vagas abertas' + (dept ? ' em ' + esc(DEPTS.find(d => d.id === dept).name) : '') + '</h2><small>salas privadas e mesas com gente jogando agora: entre ou assista</small></div>' +
+      '<div id="vagas" data-dept="' + dept + '">' + vagasHTML(dept) + '</div>';
+  }
+  function vagasHTML(dept) {
+    if (!econOnline()) return '<p class="note" style="margin-top:0">Sem servidor no ar não há salas abertas. Entre com a sua conta quando o servidor voltar.</p>';
+    if (!UI.vagas) return '<p class="note" style="margin-top:0">Procurando salas abertas…</p>';
+    const list = UI.vagas.filter(v => !dept || (v.kind === 'pub' && (Platform.table(v.table) || {}).dept === dept));
+    if (!list.length) return '<p class="note" style="margin-top:0">' + (dept ? 'Nenhuma mesa aberta neste departamento agora. Abra uma acima.' : 'Nenhuma sala aberta agora. Crie uma <b>Sala privada</b> ou abra uma mesa em um departamento.') + '</p>';
+    return '<div class="rail">' + list.map(vagaCard).join('') + '</div>';
+  }
+  function vagaCard(v) {
+    const pub = v.kind === 'pub', tb = pub ? Platform.table(v.table) : null, playing = v.state === 'playing';
+    if (pub && !tb) return '';
+    const t = pub ? tb : { name: 'Sala ' + v.code, sym: '🔒', c1: '#5b3fa0', c2: '#1d1340', info: v.buy ? ['Entrada', fmt(v.buy), 'Pote', fmt(v.buy * v.players.length)] : ['Na sala', v.players.length + ' de 4', 'Bots', 'nenhum'] };
+    const flag = playing ? '<span class="flag live">AO VIVO</span>' : '<span class="flag wait">ESPERANDO</span>';
+    const who = v.players.map(esc).join(', ') + (v.bots ? ' + ' + v.bots + (v.bots === 1 ? ' bot' : ' bots') : '');
+    const st = playing ? 'Mão ' + v.hand + (v.watchers ? ' · 👀 ' + v.watchers + ' assistindo' : '') : pub ? 'Na fila: começa em ' + Math.ceil(v.startsIn / 1000) + ' s' : 'Esperando o anfitrião começar';
+    const b = [];
+    if (playing) b.push('<button class="sbtn" data-vwatch="' + v.code + '">👀 Assistir</button>');
+    if (v.canJoin) b.push(pub ? (playing ? '<button class="sbtn go" data-vin="' + v.code + '|' + esc(v.table) + '" title="Você entra no lugar de um bot na próxima mão, com as fichas iniciais da mesa">Entrar (' + fmt(tb.buy + tb.fee) + ')</button>' : '<button class="sbtn go" data-vsit="' + esc(v.table) + '">Entrar (' + fmt(tb.buy + tb.fee) + ')</button>')
+      : '<button class="sbtn go" data-vjoin="' + v.code + '">Entrar</button>');
+    return '<div class="xp vaga">' + artHTML(t, flag) + '<div class="ti">' + esc(pub ? tb.name : 'Sala de ' + v.host) + '</div>' +
+      '<div class="me2">👤 ' + who + '<br>' + st + '</div><div class="vg-b">' + (b.join('') || '<small>Cheia</small>') + '</div></div>';
+  }
+  function vagasLoad() { // busca a lista no servidor e troca só a caixa
+    if (!econOnline() || UI.vagasBusy) return;
+    UI.vagasBusy = true;
+    onApi('salas', {}).then(r => {
+      UI.vagasBusy = false; UI.vagasT = Date.now();
+      if (r.ok) UI.vagas = r.salas;
+      const box = $('vagas'); if (box && !$('lobby').hidden) box.innerHTML = vagasHTML(box.dataset.dept);
+    });
+  }
+  setInterval(() => { if (!$('lobby').hidden && UI.tab === 'mesas' && $('vagas') && econOnline()) vagasLoad(); }, 5000);
   const inStake = t => UI.stake === 'all' || (t.buy > 0 && stakeTier(t.buy).id === UI.stake) || (t.buy === 0 && UI.stake === 'low');
   function tabMesas(P) {
     const dv = DEPTS.find(d => d.id === UI.view); if (dv) return viewDept(P, dv);
-    const live = Platform.live(), cnt = id => live.filter(r => r.tb.dept === id).length;
+    const cnt = id => (UI.vagas || []).filter(v => v.kind === 'pub' && v.state === 'playing' && (Platform.table(v.table) || {}).dept === id).length;
     const daily = P.daily.day !== dayKey() ? '<div class="box ponto"><div class="row"><div class="grow"><div class="t">⏰ Você ainda não bateu o ponto hoje</div><small>Dia ' + Platform.dailyAmount().streak + ' de sequência. É o único ponto que paga por você aparecer.</small></div><button class="sbtn go" data-daily="1">Bater o ponto: +' + fmt(Platform.dailyAmount().gd) + '</button></div></div>' : '';
     const minCost = Math.min.apply(null, DEPTS.map(d => d.buy + Math.round(d.buy * 0.1)));
     const broke = P.gd < minCost ? '<div class="box ponto"><div class="row"><div class="grow"><div class="t">💸 Suas fichas acabaram</div><small>A mesa mais barata custa ' + fmt(minCost) + ' fichas. Fichas só voltam de dois jeitos: batendo o ponto (uma vez por dia) ou comprando um pacote. Enquanto isso, o Estágio é treino grátis, sem prêmio.</small></div><button class="sbtn go" data-tab="caixa">Comprar fichas</button></div></div>' : '';
     const stakes = '<div class="rowh" style="margin-bottom:4px"><h2>Faixa de aposta</h2><small>os setores mais caros reúnem os melhores jogadores</small></div><div class="chips">' +
       [['all', 'Todas'], ['low', 'Baixa · até 1.000'], ['mid', 'Média · 2.000 a 5.000'], ['high', 'Alta · 10.000 ou mais']].map(x => '<button class="chipf' + (UI.stake === x[0] ? ' on' : '') + '" data-stake="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
     const quick = '<div class="box quick-play"><div class="row"><div class="grow"><div class="t">⚡ Happy hour intercompanhias</div><small>Sua empresa não tem ninguém online? Sente em uma mesa aberta, com gente de outras firmas. Ninguém pede crachá.</small></div><button class="btn raise" data-quick="1" style="width:auto;padding:11px 22px">Jogar agora</button></div></div>';
-    return broke + daily + quick +
+    return broke + daily + vagasBox('') + quick +
       stakes +
       rail('Departamentos em destaque', 'do cafezinho ao CCO: cada setor tem o seu valor de mesa', DEPTS.filter(inStake).map(d => deptCard(d, cnt(d.id))).concat(UI.stake !== 'all' && UI.stake !== 'low' ? [] :
         ['<button class="xp" data-join="free">' + artHTML(FREE, '', 'Treino') + '<div class="ti">Estágio</div><div class="me"><span>Treino contra os bots · sem prêmio</span></div></button>'])) +
       muralHTML(P) +
-      rail('Vagas abertas', 'mesas com gente jogando agora', live.filter(r => inStake(r.tb)).map(tableCard)) +
-      rail('Mesas mais jogadas', 'as configurações preferidas da firma', Platform.mostPlayed().filter(r => inStake(r.tb)).slice(0, 10).map(tableCard)) +
-      '<p class="note">Mesas <b>🌐 abertas</b> aceitam gente de qualquer empresa; mesas <b>🏢 de empresa</b> só aceitam quem assinou a carteira nela (as dos outros aparecem com 🔒). Ao abrir a sua mesa você escolhe o tipo.</p>' +
-      '<p class="note">Demonstração: sem servidor não há outras pessoas online. As mesas "ao vivo" que não são suas, a ocupação e o número de partidas são simulados neste aparelho, e ao sentar você joga contra bots. As mesas que você abre e as suas partidas são reais.</p>';
+      '<p class="note">Mesas <b>🌐 abertas</b> aceitam gente de qualquer empresa; mesas <b>🏢 de empresa</b> só aceitam quem assinou a carteira nela. Ao abrir a sua mesa você escolhe o tipo.</p>';
   }
   function viewDept(P, d) {
-    const live = Platform.live().filter(r => r.tb.dept === d.id), last = UI.cfg[d.id] || {};
+    const last = UI.cfg[d.id] || {};
     const opt = (v, t, sel) => '<option value="' + v + '"' + (sel ? ' selected' : '') + '>' + t + '</option>';
     const cur = { stack: last.stack || d.def.stack, hpl: last.hpl || d.def.hpl, mix: last.mix || d.def.mix };
     return '<button class="sbtn" data-back="1" style="margin-bottom:14px">← Voltar aos departamentos</button><div class="detail"><div>' + artHTML(d) + '</div><div>' +
@@ -3736,7 +3819,7 @@ if (typeof document !== 'undefined') (function () {
       '<div id="cf-sum"></div>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn raise" id="cf-go" style="padding:13px 34px" data-open="' + d.id + '">Abrir mesa</button><button class="sbtn go" id="cf-cx" data-tab="caixa" hidden>Ir à Conta salário</button></div></div></div>' +
       quip('Regra da casa: quem perder a mesa paga o café. Quem ganhar também, porque está rico.') +
-      rail('Vagas abertas em ' + esc(d.name), 'mesas deste departamento com gente jogando', live.map(tableCard));
+      vagasBox(d.id);
   }
   function cfgId(dept) { return tableId(dept, DEPTS.find(d => d.id === dept).buy, $('cf-stack').value, $('cf-hpl').value, $('cf-mix').value, $('cf-scope').value); }
   function renderCfg() { // resumo da mesa que será aberta, atualizado a cada troca de opção
@@ -4140,6 +4223,10 @@ if (typeof document !== 'undefined') (function () {
     else if (d.avup) { $('av-file').click(); return; }
     else if (d.goto) { const g = document.getElementById(d.goto); if (g) g.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     else if (d.join) return preJoin(d.join);
+    else if (d.vsit) return preJoin(d.vsit);
+    else if (d.vjoin) return onlineJoinCode(d.vjoin);
+    else if (d.vwatch) return onlineWatch(d.vwatch);
+    else if (d.vin) { const x = d.vin.split('|'); return onlineSitRun(Platform.table(x[1]), x[0]); }
     else if (d.spin) return doSpin();
     else if (d.view) { UI.tab = 'mesas'; UI.view = d.view; renderLobby(); $('lobby').scrollTop = 0; return; }
     else if (d.open) return preJoin(cfgId(d.open));
@@ -4247,6 +4334,8 @@ if (typeof document !== 'undefined') (function () {
   /* eventos */
   $('controls').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.wleave) { const wait = UI.pendingSeat; onlineLeave(); UI.msg = wait ? 'Você desistiu de entrar na mesa e o buy-in voltou para a sua conta.' : 'Você parou de assistir.'; return showLobby('mesas'); }
+    if (b.dataset.wjoin) return onlineSitRun(ON.ranked, ON.room);
     if (b.dataset.act === 'next') return nextHand();
     if (b.dataset.tip) {
       const amt = Number(b.dataset.tip);
