@@ -14,6 +14,7 @@ Com conta, o saldo fica no servidor e é ele que calcula tudo, com as mesmas reg
 - **Dão fichas:** bater o ponto (todo dia, mais com dias seguidos), a folha de ponto da semana, pacotes de fichas, prêmios das mesas, e metas e conquistas, que só saem jogando.
 - **Acabou?** Só batendo o ponto ou comprando um pacote. O Estágio é treino grátis contra os bots, sem prêmio, e o Bater Meta é passatempo, sem prêmio.
 - **Conta nova** começa com 10.000 fichas.
+- **O dia do jogo é o de Brasília:** o ponto, a roleta e as metas viram à meia-noite de Brasília para todo mundo, em qualquer fuso.
 - **Departamento:** o buy-in sai ao sentar e volta se você desistir na fila. 1º lugar leva 70% e 2º 30% do valor da mesa; sair no meio perde o buy-in.
 - **Sala privada:** com 2 jogadores, quem ganha leva o pote todo; com 3 ou 4, 70% / 30%. Quem sai no meio perde a entrada. Se faltar fichas a alguém, a partida não começa e o jogo diz quem precisa bater o ponto ou comprar.
 - **Recarregou a página no meio da mesa?** O jogo volta para ela. Se o servidor reiniciar no meio de uma partida, quem estava jogando recebe a entrada de volta.
@@ -96,6 +97,7 @@ As salas e mesas ficam só na memória. Reiniciar o servidor derruba as partidas
 - **Tempo:** cada jogador tem 20 segundos. Passou disso, o servidor dá check ou fold.
 - **Quem cai ou fecha a aba:** o lugar continua na mesa e dá check ou fold automático.
 - **Sair no meio:** perde o buy-in (departamento) ou a entrada (sala privada).
+- **Caixinha:** quem ganha um pote pode dar caixinha para o dealer; sai das fichas da mesa e paga a conquista "Mão aberta" na conta.
 - **Fim:** a mesa de departamento fecha quando sobra um jogador com fichas. A sala privada volta para a espera e quem criou pode começar outra.
 
 ## Mudar a porta ou a pasta de dados
@@ -115,7 +117,9 @@ Sobe o servidor em uma porta livre, joga uma partida inteira com três jogadores
 ## Limites
 
 - **Pacotes de fichas são demonstração:** nada é cobrado, então qualquer um consegue "comprar" fichas de graça. Para vender de verdade é preciso ligar um meio de pagamento ao servidor.
-- **Jogar sem conta** (só quando o servidor está fora do ar) usa uma carteira separada, só daquele aparelho, que nunca vai para o servidor.
+- **Jogar sem conta** (só quando o servidor está fora do ar) usa uma carteira separada, só daquele aparelho, que nunca vai para o servidor. Entrar e sair da conta não mexe nela.
+- **Empresas são demonstração:** o código de confirmação do e-mail corporativo aparece na própria tela, então qualquer um consegue entrar em qualquer empresa e nas mesas só de colegas dela.
+- **Senha errada:** 8 tentativas erradas do mesmo endereço bloqueiam aquele nome por 10 minutos só para esse endereço. Atrás do túnel, o endereço vem do cabeçalho `X-Forwarded-For`; se o túnel não mandar, todos os jogadores parecem o mesmo endereço.
 - **Uma conta, um aparelho por vez:** o saldo não se perde, mas foto, tema e outras preferências ficam com o último aparelho que salvar.
 - **Sem recuperação de senha:** quem esquecer a senha precisa que você apague a conta dele em `dados/contas.json`.
 - **Sem proteção contra abuso** além de limite de salas, de tentativas de senha e de tamanho dos pedidos. O CORS é aberto de propósito, para o site conseguir falar com o servidor.

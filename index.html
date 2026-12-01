@@ -179,6 +179,9 @@ header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:cen
 .say{position:absolute;top:-14px;left:50%;z-index:12;background:#fff;color:#14171c;font-size:12px;font-weight:700;border-radius:11px;padding:4px 10px;white-space:nowrap;box-shadow:0 4px 10px rgba(0,0,0,.45);animation:sayin 2.6s forwards;pointer-events:none}
 .say::after{content:"";position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:#fff}
 @keyframes sayin{0%{opacity:0;transform:translate(-50%,8px)}10%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-4px)}}
+/* assentos das laterais: a fala cresce para dentro da mesa, sem sair da tela no celular */
+.s1 .say{left:0;animation-name:sayside}.s3 .say{left:auto;right:0;animation-name:sayside}
+@keyframes sayside{0%{opacity:0;transform:translateY(8px)}10%,85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4px)}}
 #dealer{position:absolute;left:31%;top:-6%;transform:translateX(-50%);width:12em;height:12.6em;font-size:10px;z-index:4}
 .d-hair{position:absolute;left:50%;top:.1em;width:5.6em;height:7.2em;margin-left:-2.8em;background:linear-gradient(180deg,#6b2f1c,#4a1f12);border-radius:2.8em 2.8em 1.6em 1.6em;z-index:1;animation:bob 5.2s ease-in-out infinite}
 .d-head{position:absolute;left:50%;top:.5em;width:4em;height:4.6em;margin-left:-2em;background:#dfae86;border-radius:46% 46% 44% 44%;z-index:2;animation:bob 5.2s ease-in-out infinite}
@@ -211,7 +214,7 @@ header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:cen
 @keyframes hndL{50%{transform:translateX(-1.1em)}}@keyframes hndR{50%{transform:translateX(1.1em)}}
 @keyframes flick{50%{transform:translate(1.4em,1.6em) rotate(25deg)}}
 .d-name{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:rgba(0,0,0,.55);border-radius:999px;padding:1px 9px;white-space:nowrap}
-.d-bub{position:absolute;right:calc(100% + 4px);top:8px;width:max-content;max-width:190px;background:#fff;color:#14171c;font-size:12.5px;font-weight:600;line-height:1.3;border-radius:12px 12px 2px 12px;padding:6px 10px;box-shadow:0 4px 12px rgba(0,0,0,.45);opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;pointer-events:none}
+.d-bub{position:absolute;right:calc(100% + 4px);top:8px;width:max-content;max-width:240px;background:#fff;color:#14171c;font-size:12.5px;font-weight:600;line-height:1.3;border-radius:12px 12px 2px 12px;padding:6px 10px;box-shadow:0 4px 12px rgba(0,0,0,.45);opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;pointer-events:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;line-clamp:5;overflow:hidden} /* fala longa não cobre a mesa: no máximo 5 linhas */
 .d-bub.show{opacity:1;transform:none}
 
 /* controles */
@@ -484,8 +487,8 @@ button.bal{font-family:inherit;cursor:pointer;display:inline-flex;align-items:ce
 .memo{display:flex;align-items:center;gap:12px;margin:0 0 14px;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:12px;padding:7px 12px;overflow:hidden;font-size:13px}
 .memo b{flex:none;font-size:10.5px;letter-spacing:.14em;background:var(--red);border-radius:6px;padding:3px 8px}
 .mq{flex:1;overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
-.mq span{display:inline-block;padding-left:100%;animation:mq 60s linear infinite;color:#dfe8f7}
-@keyframes mq{to{transform:translateX(-100%)}}
+.mq span{display:inline-block;white-space:pre;animation:mq 120s linear infinite;color:#dfe8f7}
+@keyframes mq{to{transform:translateX(-50%)}}
 .wheel-wrap{filter:drop-shadow(0 0 22px rgba(124,92,255,.45))}
 .wheel-wrap.spin{animation:wglow .5s ease-in-out infinite alternate}
 @keyframes wglow{to{filter:drop-shadow(0 0 40px rgba(255,210,63,.85))}}
@@ -759,7 +762,7 @@ html[data-theme=light] .thm::before{opacity:1}html[data-theme=light] .thm::after
 .tb-i small{display:block;font-size:10.5px;color:rgba(255,255,255,.78);font-weight:500;margin-top:4px}
 .tb-i strong{display:block;font:800 17px/1.1 Roboto,"Helvetica Neue",Arial,sans-serif;color:#fff;font-variant-numeric:tabular-nums}.tb-i strong.g{color:#ffd23f;font-size:20px;text-shadow:0 0 12px rgba(255,190,60,.55)}
 .detail .art.tbl .tb-n{font-size:20px}.detail .tb-n i{font-size:28px}.detail .tb-i small{font-size:14px}.detail .tb-i strong{font-size:26px}.detail .tb-i strong.g{font-size:32px}
-.art.tbl .flag{top:auto;bottom:8px;left:auto;right:8px;z-index:2}
+.art.tbl .flag{position:static;float:right;display:inline-flex;margin:-1px 0 0 4px;padding:1px 6px;font-size:9.5px;line-height:1.3;z-index:2} /* fica na linha do Buy-in, sem cobrir o prêmio */
 .xp:hover:not(:disabled) .art.tbl .tb-rail{transform:scale(1.05)}
 .xp:hover:not(:disabled) .art.tbl{box-shadow:0 0 0 2px #3ddc84,0 0 22px rgba(61,220,132,.6)}
 /* ---------- fundo hipnótico: raios girando e fichas rodopiando ---------- */
@@ -1054,7 +1057,7 @@ html[data-theme=light] body.mini{color:#162033}
   :is(#app,#pipapp) .felt{inset:4% 3%;border-radius:44%}:is(#app,#pipapp) .trail{inset:calc(4% - 11px) calc(3% - 9px);border-radius:44%}
   :is(#app,#pipapp) .felt .logo{display:none}
   :is(#app,#pipapp) #dealer{left:15%;top:-5%;font-size:4.4px}
-  :is(#app,#pipapp) .d-bub{left:-34px;right:auto;top:auto;bottom:calc(100% + 2px);max-width:min(310px,84vw);border-radius:10px 10px 10px 2px}
+  :is(#app,#pipapp) .d-bub{left:-34px;right:auto;top:auto;bottom:calc(100% + 2px);max-width:min(310px,84vw);border-radius:10px 10px 10px 2px;-webkit-line-clamp:3;line-clamp:3}
   :is(#app,#pipapp) .s2{left:54%;top:-6%}:is(#app,#pipapp) .s1,:is(#app,#pipapp) .s3{top:33%}:is(#app,#pipapp) .s0{bottom:-34px}
   :is(#app,#pipapp) #board{top:58%}:is(#app,#pipapp) #pot{top:calc(58% + var(--card)*.7 + 5px);bottom:auto}
   :is(#app,#pipapp) .s2 .bet{left:50%;right:auto;bottom:auto;top:calc(100% + 3px);transform:translateX(-50%)}
@@ -1131,7 +1134,7 @@ body.mini :is(#app,#pipapp) #board{top:50%}body.mini :is(#app,#pipapp) #pot{top:
 .onl li i.off{background:#6b7a72}
 .onl li small{margin-left:auto;color:#93a89c;font-weight:500}
 .onl li.bot{color:#93a89c;font-weight:500}.onl li.bot i{background:transparent;box-shadow:inset 0 0 0 1px #6b7a72}
-.onl .onl-cfg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.onl .onl-cfg{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end} /* rótulo de duas linhas não desalinha as caixas */
 .onl .onl-err{background:rgba(229,72,77,.18);border:1px solid rgba(229,72,77,.6);border-radius:10px;padding:8px 11px;font-size:13px;margin-bottom:12px}
 .onl .onl-sec{background:none;border:0;color:#93a89c;font-size:13px;text-decoration:underline;width:100%;margin-top:12px;padding:6px}
 </style>
@@ -2018,8 +2021,20 @@ const DEMO_MURAL = [
 ];
 const DEMO_PLAYERS = ['Bia_AA', 'JoaoRiver', 'Tati.Flush', 'Carioca77', 'MineiroNuts', 'GauchoBluff', 'Paulinha_K', 'ZeDoFlop', 'Nanda3bet', 'Recife_Ace', 'Duda.Call', 'Leo_AllIn', 'Kenji_SP', 'Mooca_Nuts', 'Uai_Raise', 'Savassi22', 'TremBao', 'Oxente_K', 'Jampa_Flush', 'SoteroBluff', 'Cabra_da_Peste', 'Lu_Planilha', 'Beto_Boleto', 'Jana.KPI'];
 function strHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-const dayKey = d => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const weekKey = d => { d = d || new Date(); const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); return dayKey(mon); };
+// Relógio do jogo: o "dia" do ponto, da roleta e das metas é o de Brasília para todo mundo, no navegador e no servidor.
+// Devolve uma data cujos campos locais (dia, hora...) são os de Brasília, qualquer que seja o fuso do aparelho.
+const GAME_TZ = 'America/Sao_Paulo';
+let gameFmt = null;
+function gameNow() {
+  const now = new Date();
+  try {
+    gameFmt = gameFmt || new Intl.DateTimeFormat('en-US', { timeZone: GAME_TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+    const g = {}; gameFmt.formatToParts(now).forEach(p => { g[p.type] = Number(p.value); });
+    return new Date(g.year, g.month - 1, g.day, g.hour, g.minute, g.second);
+  } catch (e) { return now; } // navegador sem fusos: usa o relógio do aparelho
+}
+const dayKey = d => { d = d || gameNow(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const weekKey = d => { d = d || gameNow(); const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); return dayKey(mon); };
 const Platform = {
   P: null, noSave: false, fresh: [],
   defaults() {
@@ -2039,7 +2054,7 @@ const Platform = {
     this.P = Object.assign(d, o || {});
     this.P.stats = Object.assign(this.defaults().stats, (o && o.stats) || {});
     if (SETORES.every(d => d.name !== this.P.dept)) this.P.dept = 'RH';
-    if (!o) this.tx('Bônus de boas-vindas', WELCOME_GD);
+    if (!o || (!this.P.gd && !(this.P.tx && this.P.tx.length))) this.tx('Bônus de boas-vindas', WELCOME_GD); // perfil novo (ou zerado sem nunca ter movimentado)
     if (this.P.active) { this.tx('Mesa interrompida: buy-in devolvido', this.P.active.cost); this.P.active = null; }
     this.roll(); this.save();
   },
@@ -2123,7 +2138,7 @@ const Platform = {
     if (!m || P.ms.c[id] || (P.ms.p[id] || 0) < m.goal) return false;
     P.ms.c[id] = true; this.tx('Missão: ' + m.t, m.gd); this.save(); return true;
   },
-  dailyAmount() { const P = this.P, y = new Date(); y.setDate(y.getDate() - 1); const s = P.daily.day === dayKey(y) ? P.daily.streak + 1 : 1; return { streak: s, gd: 400 + 100 * Math.min(s, 7) }; },
+  dailyAmount() { const P = this.P, y = gameNow(); y.setDate(y.getDate() - 1); const s = P.daily.day === dayKey(y) ? P.daily.streak + 1 : 1; return { streak: s, gd: 400 + 100 * Math.min(s, 7) }; },
   claimDaily() {
     const P = this.P; if (P.daily.day === dayKey()) return 0;
     const d = this.dailyAmount(); P.daily = { day: dayKey(), streak: d.streak }; P.ponto[dayKey()] = 1;
@@ -2131,7 +2146,7 @@ const Platform = {
   },
   folha() { // folha de ponto da semana (segunda a domingo): presença = dia em que você bateu o ponto
     if (!this.P.pontoStart) this.P.pontoStart = dayKey(); // dias antes da admissão não contam como falta
-    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)), days = [];
+    const now = gameNow(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)), days = [];
     for (let k = 0; k < 7; k++) { const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + k), key = dayKey(d);
       days.push({ key, wd: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][k], st: this.P.ponto[key] ? 'ok' : key < this.P.pontoStart ? 'antes' : key === dayKey() ? 'hoje' : key < dayKey() ? 'falta' : 'futuro' }); }
     const pres = days.filter(d => d.st === 'ok').length;
@@ -2673,14 +2688,17 @@ if (typeof document !== 'undefined') (function () {
       '<div class="gf-f">Fica na mesa dele até o fim desta mesa. Não vai para o inventário de ninguém.</div>';
     $('gift').hidden = false;
   }
+  const gameTag = () => (UI.online ? 'on:' + ON.gameId : G); // identifica a mesa em andamento (online, G é trocado a cada lance)
   function sendGift(id) {
-    const to = G.players[UI.giftTo];
-    econ('gift', [id, to.name], r => giftDone(r, to));
+    const k = UI.giftTo, to = G.players[k], tag = gameTag(); // o alvo e a mesa ficam guardados: a resposta do servidor pode chegar depois de trocar
+    econ('gift', [id, to.name], r => giftDone(r, to, k, tag));
   }
-  function giftDone(r, to) {
-    if (!r.ok) { dealerSay(r.msg); return openGift(); }
-    UI.gifts[UI.giftTo] = r.it; $('gift').hidden = true; sfx('coin'); render();
-    const seat = $('seat-' + UI.giftTo), d = seat.ownerDocument.createElement('div'); d.className = 'say'; d.textContent = any(GIFT_SAY, 'gift'); seat.appendChild(d); setTimeout(() => d.remove(), 2700);
+  function giftDone(r, to, k, tag) {
+    const here = $('lobby').hidden && G && gameTag() === tag && $('seat-' + k);
+    if (!r.ok) { if (here) { dealerSay(r.msg); openGift(); } else UI.msg = r.msg; return; }
+    if (!here) { UI.msg = 'O presente ' + r.it.n + ' para ' + to.name + ' foi pago, mas a mesa acabou antes de ele chegar.'; if (!$('lobby').hidden) renderLobby(); return; }
+    UI.gifts[k] = r.it; $('gift').hidden = true; sfx('coin'); render();
+    const seat = $('seat-' + k), d = seat.ownerDocument.createElement('div'); d.className = 'say'; d.textContent = any(GIFT_SAY, 'gift'); seat.appendChild(d); setTimeout(() => d.remove(), 2700);
     dealerSay('Você mandou ' + r.it.n + ' para ' + to.name + '. ' + any(['Puxa-saco de adversário, essa é nova.', 'Isso aí não entra no vale-presente, hein.', 'Comprando amizade com ficha. Clássico.', 'Depois não reclama do contracheque.'], 'giftd'));
   }
   const MYCAM = '<div class="tile" id="mycam"><span id="myav"></span><video id="myvid" playsinline muted></video><span class="lbl live">● ao vivo</span>' +
@@ -2987,7 +3005,7 @@ if (typeof document !== 'undefined') (function () {
     let pots = buildPots(G.players);
     if (pots.length > 1 && pots[pots.length - 1].eligible.length <= 1) pots = pots.slice(0, -1); // aposta ainda não coberta
     let side = '';
-    if (pots.length > 1) side = '<span class="side">' + pots.map((p, k) => (k === 0 ? 'Principal ' : 'Paralelo ' + k + ': ') + fmt(p.amount)).join(' · ') + '</span>';
+    if (pots.length > 1 && G.players.some(p => p.allIn && !p.folded && !p.out)) side = '<span class="side">' // pote paralelo só existe quando alguém foi all-in (aposta ainda não paga não é paralelo) + pots.map((p, k) => (k === 0 ? 'Principal ' : 'Paralelo ' + k + ': ') + fmt(p.amount)).join(' · ') + '</span>';
     const pt = potTotal(), big = pt >= G.bb * 25;
     el.innerHTML = (pt > 0 ? '<span class="pile' + (big ? ' big' : '') + '">' + chipStacks(pt, big ? 30 : 25, 5, big ? 8 : 6) + '</span>' : '') + '<span class="potl">Pote: <span class="tot">' + fmt(pt) + '</span>' + side + '</span>';
     if (potTotal() !== UI.lastPot) { if (potTotal() > UI.lastPot && UI.lastPot >= 0) kick(el, 'bump'); UI.lastPot = potTotal(); }
@@ -3035,7 +3053,7 @@ if (typeof document !== 'undefined') (function () {
       const me = G.players[0]; let tip = '';
       if (me.won > 0 && UI.tipped !== G.handNo && !G.gameOver) {
         const opts = [...new Set([G.bb, round5(Math.max(2 * G.bb, me.won * 0.05))])].filter(a => a <= me.won && a < me.stack);
-        if (opts.length && !UI.online) tip ='<div class="tiprow">' + SAY.tipAsk + ' ' + opts.map(a => '<button class="sbtn" data-tip="' + a + '">' + fmt(a) + ' fichas</button>').join('') + '</div>';
+        if (opts.length) tip = '<div class="tiprow">' + SAY.tipAsk + ' ' + opts.map(a => '<button class="sbtn" data-tip="' + a + '">' + fmt(a) + ' fichas</button>').join('') + '</div>';
       } else if (UI.tipped === G.handNo) tip = '<div class="tiprow">' + SAY.tipDone + '</div>';
       el.innerHTML = '<div class="results">' + rows + '</div>' + tip + '<button class="btn next" data-act="next">' +
         (G.gameOver ? 'Ver resultado' : 'Próxima mão') + '<span id="next-cd"></span> <kbd style="border-color:rgba(0,0,0,.4)">Enter</kbd></button>' +
@@ -3320,8 +3338,10 @@ if (typeof document !== 'undefined') (function () {
       if (!r.ok) {
         UI.spinning = false;
         if (r.status === 401) { accClear(); gateShow('form'); ON.err = 'Sua sessão terminou. Entre de novo.'; return renderOnline(); }
-        UI.msg = r.msg || 'Sem conexão com o servidor. Nada foi cobrado; tente de novo.';
-        if (!$('lobby').hidden) renderLobby(); return;
+        if (r.status) UI.msg = r.msg || 'O servidor recusou o pedido. Tente de novo.'; // resposta do servidor: nada mudou na conta
+        else { UI.msg = 'A conexão caiu e não deu para confirmar o pedido. Confira o saldo no extrato antes de tentar de novo.'; accRefresh(); } // o pedido pode ter chegado: busca o saldo de verdade
+        if (!$('lobby').hidden) renderLobby(); else if (UI.msg && op === 'gift') dealerSay(UI.msg);
+        return;
       }
       applyEcon(r.econ, r.fresh); done(r.ret);
       if (!$('lobby').hidden && !UI.spinning) renderLobby();
@@ -3333,16 +3353,34 @@ if (typeof document !== 'undefined') (function () {
   }
   function resumeSeat(s) { // recarregou a página no meio de uma mesa ou sala: volta para ela
     if (!s || !s.room || !s.token) return;
-    if (s.pub) { const tb = Platform.table(s.pub); if (!tb) return; ON.ranked = tb; onlineConnect(s.room, s.token); ON.ranked = tb; if (s.state === 'lobby') { $('online').hidden = false; renderOnline(); } }
+    if (s.pub) { const tb = Platform.table(s.pub); if (!tb) return; ON.ranked = tb; onlineConnect(s.room, s.token); ON.ranked = tb; if (s.state === 'lobby') { $('online').hidden = false; renderOnline(); queueTick(tb); } }
     else { onlineConnect(s.room, s.token); if (s.state === 'lobby') onlineOpen(); }
   }
-  { // todo salvamento local também vai para o servidor (quando há conta)
+  { // com conta, o perfil é guardado no servidor (e não neste aparelho); sem conta, fica só aqui.
+    // Assim a carteira de quem joga sem conta é separada de verdade: entrar e sair da conta não mexe nela.
     const localSave = Platform.save;
-    Platform.save = function () { localSave.call(this); if (!this.noSave && !this.noSync) accQueue(); };
+    Platform.save = function () {
+      if (this.noSave) return;
+      if (econOnline()) { // só o tema fica aqui, para a tela abrir com as cores da conta antes de o servidor responder
+        try { localStorage.setItem(ACC_LOOK_KEY, JSON.stringify({ theme: this.P.theme, themeSet: !!this.P.themeSet })); } catch (e) { /* sem armazenamento */ }
+        if (!this.noSync) accQueue(); return;
+      }
+      localSave.call(this);
+    };
+  }
+  const ACC_LOOK_KEY = 'pokerOffice.contaTema';
+  function accLook() { // abre a página já com o tema da conta lembrada
+    if (!ACC.session) return;
+    try { const lk = JSON.parse(localStorage.getItem(ACC_LOOK_KEY)); if (lk && lk.themeSet) document.documentElement.dataset.theme = lk.theme === 'dark' ? 'dark' : 'light'; } catch (e) { /* sem tema guardado */ }
   }
   window.addEventListener('pagehide', () => { // fechou a aba com salvamento pendente: manda agora
     if (!ACC.timer || !ACC.session || !ON.ok) return;
-    try { fetch(ON.base + '/api/conta/save', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session: ACC.session, profile: Platform.P }) }); } catch (e) { /* aba já fechando */ }
+    // o navegador só deixa sair até 64 KB com a aba fechando: a foto (o maior campo) fica de fora e o servidor junta o resto ao que já tem
+    const big = s => new Blob([s]).size > 60000;
+    let body = JSON.stringify({ session: ACC.session, profile: Platform.P });
+    if (big(body)) { const p = Object.assign({}, Platform.P); delete p.avatar; body = JSON.stringify({ session: ACC.session, profile: p, partial: true }); }
+    if (big(body)) return;
+    try { fetch(ON.base + '/api/conta/save', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body }).catch(() => {}); } catch (e) { /* aba já fechando */ }
   });
   function accSubmit(kind) {
     const nick = $('ac-nick').value.trim(), pass = $('ac-pass').value, cad = ON.gate === 'cad';
@@ -3492,7 +3530,7 @@ if (typeof document !== 'undefined') (function () {
           ? '<div class="onl-cfg"><label>Entrada de cada um (sai da conta salário)<select id="on-buy">' + PRIV_BUYINS.map(v => opt(v, ON.buy, fmt(v) + ' fichas')).join('') + '</select></label>' +
             '<label>Fichas na mesa<select id="on-stack">' + [500, 1000, 2000, 5000].map(v => opt(v, ON.stack, fmt(v))).join('') + '</select></label>' +
             '<label>Blinds sobem a cada<select id="on-hpl">' + [[3, '3 mãos (rápido)'], [5, '5 mãos'], [8, '8 mãos (longo)']].map(v => opt(v[0], ON.hpl, v[1])).join('') + '</select></label></div>' +
-            '<p>Pote: <b>' + fmt(ON.buy * n) + ' fichas</b>. ' + (n <= 2 ? 'Com 2 jogadores, quem ganhar leva tudo.' : '1º lugar leva 70% e o 2º, 30%.') + ' Quem não tiver a entrada na conta salário impede o começo.</p>' +
+            '<p>' + (n < 2 ? 'Cada um entra com <b>' + fmt(ON.buy) + ' fichas</b>; o pote é a soma das entradas. ' : 'Pote: <b>' + fmt(ON.buy * n) + ' fichas</b>. ') + (n <= 2 ? 'Com 2 jogadores, quem ganhar leva tudo.' : '1º lugar leva 70% e o 2º, 30%.') + ' Quem não tiver a entrada na conta salário impede o começo.</p>' +
             '<button class="btn raise" data-on="start"' + (ON.busy || n < 2 ? ' disabled' : '') + '>' + (n < 2 ? 'Aguardando mais um jogador…' : 'Começar: cobrar ' + fmt(ON.buy) + ' de cada um') + '</button>'
           : '<p>Aguardando quem criou a sala começar a partida. Quando ela começar, a entrada sai da sua conta salário (você tem ' + fmt(Platform.P.gd) + ' fichas).</p>') +
       '<button class="onl-sec" data-on="leave">Sair da sala</button></div>';
@@ -3541,14 +3579,17 @@ if (typeof document !== 'undefined') (function () {
   }
   function onlineAct(type, amount) { clr(UI.nag); onApi('act', { room: ON.room, token: ON.token, type, amount }); }
   function onlineAgain() { UI.online = false; showLobby('mesas'); onlineOpen(); } // fim da partida na sala privada: volta para a sala, ainda conectado
+  function queueTick(tb) { // fila do departamento: redesenha a contagem regressiva
+    clearInterval(ON.tickI); ON.tickI = setInterval(() => { if (ON.ranked === tb && !UI.online && !$('online').hidden) renderOnline(); }, 500);
+  }
   function onlineSit(tb) { // departamento: entra na fila da mesa no servidor
     ON.ranked = tb; ON.info = null; ON.err = ''; ON.deadline = 0;
     $('pre').hidden = true; $('online').hidden = false; renderOnline();
-    clearInterval(ON.tickI); ON.tickI = setInterval(() => { if (ON.ranked === tb && !UI.online && !$('online').hidden) renderOnline(); }, 500);
+    queueTick(tb);
     onApi('sit', { session: ACC.session, table: tb.id }).then(r => { // o servidor cobra o buy-in da conta salário
       if (r.econ) applyEcon(r.econ);
       if (ON.ranked !== tb) { if (r.ok) onApi('leave', { room: r.room, token: r.token }).then(x => { if (x && x.econ) { applyEcon(x.econ); if (!$('lobby').hidden) renderLobby(); } }); return; } // desistiu enquanto o pedido ia
-      if (!r.ok) { onlineReset(); $('online').hidden = true; UI.msg = r.msg || 'Sem conexão com o servidor. Nada foi cobrado; tente de novo.'; return showLobby(); }
+      if (!r.ok) { onlineReset(); $('online').hidden = true; UI.msg = r.status ? r.msg || 'Não deu para sentar. Tente de novo.' : 'A conexão caiu antes de confirmar a mesa. Se o buy-in saiu, recarregue a página: o jogo volta para a mesa.'; if (!r.status) accRefresh(); return showLobby(); }
       onlineConnect(r.room, r.token); ON.ranked = tb;
     });
   }
@@ -3591,7 +3632,7 @@ if (typeof document !== 'undefined') (function () {
     if (a === 'logout') { // salva o que faltava, encerra a sessão e zera o perfil deste aparelho para a próxima empresa não herdar as fichas
       const s = ACC.session; if (ON.room) onlineLeave();
       onApi('conta/save', { session: s, profile: Platform.P }).then(() => onApi('conta/logout', { session: s }));
-      accClear(); Platform.P = Platform.defaults(); Platform.roll(); Platform.save(); applyTheme(); applyDealer(); UI.msg = '';
+      accClear(); Platform.load(); applyTheme(); applyDealer(); UI.msg = ''; // volta para o perfil sem conta deste aparelho (a carteira dele é separada da conta)
       if (!$('lobby').hidden) renderLobby();
       ON.nickTry = ''; gateShow('form'); return;
     }
@@ -3641,11 +3682,11 @@ if (typeof document !== 'undefined') (function () {
   function artHTML(t, flag, price) { // cartão da mesa: setor, mesa vista de cima, buy-in e maior prêmio
     const h = strHash(t.name || t.id || 'x'), occ = [1, 1, (h >> 2) & 1, (h >> 3) & 1], sc = ['#e5484d', '#2b59c3', '#f2c94c', '#1faa59'];
     const top = t.buy ? Math.floor(t.buy * 4 * 0.7) : (t.prize ? t.prize[0] : 0);
-    return '<div class="art tbl" style="--c1:' + t.c1 + ';--c2:' + t.c2 + '">' + (flag || '') +
+    return '<div class="art tbl" style="--c1:' + t.c1 + ';--c2:' + t.c2 + '">' +
       '<b class="tb-n"><i>' + t.sym + '</i><span>' + esc(t.name) + '</span></b>' +
       '<span class="tb-rail"><span class="tb-felt"><i class="tb-cd"></i><i class="tb-cd"></i><i class="tb-cd"></i><i class="tb-ch"></i><i class="tb-ch c2"></i></span>' +
       occ.map((o, k) => '<i class="tb-s p' + k + (o ? ' on' : '') + '" style="--sc:' + sc[(h + k) % 4] + '"></i>').join('') + '</span>' +
-      '<span class="tb-i"><small>Buy-in</small><strong>' + (t.buy ? fmt(t.buy) : 'Grátis') + '</strong><small>Maior prêmio</small><strong class="g">' + (top ? fmt(top) : (price || '—')) + '</strong></span></div>';
+      '<span class="tb-i"><small>Buy-in' + (flag || '') + '</small><strong>' + (t.buy ? fmt(t.buy) : 'Grátis') + '</strong><small>Maior prêmio</small><strong class="g">' + (top ? fmt(top) : (price || '—')) + '</strong></span></div>';
   }
   function deptCard(d, nLive) {
     return '<button class="xp" data-view="' + d.id + '">' + artHTML(d, '', fmt(d.buy)) + '<div class="ti">' + esc(d.name) + '</div><div class="me">' + tierTag(d.buy) + '</div><div class="me2"><span>' + (nLive ? nLive + (nLive === 1 ? ' mesa ao vivo' : ' mesas ao vivo') : 'abra a primeira mesa') + '</span></div></button>';
@@ -3736,7 +3777,10 @@ if (typeof document !== 'undefined') (function () {
   function doSpin() {
     if (UI.spinning) return;
     UI.spinning = true;
-    econ('spin', [], r => { if (!r) { UI.spinning = false; if (!$('lobby').hidden) renderLobby(); return; } spinShow(r); });
+    econ('spin', [], r => {
+      if (!r) { UI.spinning = false; UI.msg = Platform.P.gd < SPIN_COST ? 'Faltam fichas para girar a roleta (' + fmt(SPIN_COST) + ').' : 'A roleta já girou hoje. Ela volta à meia-noite, horário de Brasília.'; if (!$('lobby').hidden) renderLobby(); return; }
+      spinShow(r);
+    });
   }
   function spinShow(r) {
     const N = WHEEL.length, A = 360 / N, jack = WHEEL.indexOf('folga');
@@ -4077,7 +4121,7 @@ if (typeof document !== 'undefined') (function () {
       '<button class="bal" id="bal" data-tab="caixa" title="Abrir a conta salário"><span class="plus">+</span>' + gd(P.gd) + '</button>' +
       '<nav class="tabs">' + TABS.map((t, k) => (t[3] && !TABS[k - 1][3] ? '<span class="tsp"></span>' : '') + '<button data-tab="' + t[0] + '" title="Tecla ' + (k + 1) + '"' + (t === cur ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</nav></div>' +
 
-      '<div class="memo"><b>COMUNICADO INTERNO</b><div class="mq"><span>' + memoText() + '</span></div></div>' +
+      '<div class="memo"><b>COMUNICADO INTERNO</b><div class="mq"><span>' + (t => t + '   ✦   ' + t + '   ✦   ')(memoText()) + '</span></div></div>' + // texto em dobro: o letreiro já começa cheio e dá a volta sem buraco
       (UI.msg ? '<div class="toast">' + esc(UI.msg) + '</div>' : '') +
       (P.nick === 'Jogador' && !P.avatar && cur[0] !== 'perfil' ? '<div class="toast" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="flex:1;min-width:200px">Seu crachá ainda está em branco. Escolha um apelido e uma foto para aparecer na mesa e nos rankings.</span><button class="sbtn go" data-tab="perfil">Montar meu perfil</button></div>' : '') + cur[2](P) + '</div>';
     { const nav = $('lbc').querySelector('.tabs'), on = nav && nav.querySelector('.on'); if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2; } // no telefone as abas rolam de lado: mantém a aba atual à vista
@@ -4106,7 +4150,7 @@ if (typeof document !== 'undefined') (function () {
       UI.msg = 'Nenhuma mesa aberta cabe no seu saldo agora. Bata o ponto ou compre um pacote na Conta salário. O Estágio é treino grátis, sem prêmio.';
     }
     else if (d.show) { if (Platform.setShown(d.show)) { UI.msg = 'Pronto: ' + Platform.shownItem().n + ' vai para a sua mesa e fica pendurado no seu crachá. Não empreste para ninguém do Comercial.'; sfx('coin'); } }
-    else if (d.folha) return econ('claimFolha', [], g => { if (g) { UI.msg = 'Prêmio de assiduidade: +' + fmt(g) + ' fichas. Folha de ponto sem furo, coisa rara.'; sfx('win'); confetti($('juice'), 60); } renderLobby(); });
+    else if (d.folha) return econ('claimFolha', [], g => { if (g) { UI.msg = 'Prêmio de assiduidade: +' + fmt(g) + ' fichas. Folha de ponto sem furo, coisa rara.'; sfx('win'); confetti($('juice'), 60); } else UI.msg = 'O prêmio da folha de ponto desta semana já foi pago, ou ainda faltam presenças.'; renderLobby(); });
     else if (d.cgo) { UI.tab = 'empresas'; UI.cmp = d.cgo; Platform.pending = null; }
     else if (d.cnew) { UI.tab = 'empresas'; UI.newCo = d.cnew; UI.msg = 'Preencha o domínio do e-mail e publique. Menos burocracia que pedir reembolso.'; }
     else if (d.flogin) return facebookLogin();
@@ -4138,8 +4182,8 @@ if (typeof document !== 'undefined') (function () {
     else if (d.mvoice) { P.voice = P.voice === false; Platform.save(); if (P.voice === false) { try { speechSynthesis.cancel(); } catch (err) { /* sem voz */ } } }
     else if (d.stake) UI.stake = d.stake;
     else if (d.back) UI.view = null;
-    else if (d.daily) return econ('claimDaily', [], g => { if (g) { UI.msg = 'Ponto batido: +' + fmt(g) + ' fichas na sua conta salário.'; sfx('coin'); confetti($('juice'), 26); } renderLobby(); });
-    else if (d.claim) return econ('claimMission', [d.claim], ok => { if (ok) { UI.msg = 'Meta batida: recompensa na conta salário. Pena que não vale para a PLR.'; sfx('coin'); confetti($('juice'), 30); } renderLobby(); });
+    else if (d.daily) return econ('claimDaily', [], g => { if (g) { UI.msg = 'Ponto batido: +' + fmt(g) + ' fichas na sua conta salário.'; sfx('coin'); confetti($('juice'), 26); } else UI.msg = 'Você já bateu o ponto hoje. O próximo libera à meia-noite, horário de Brasília.'; renderLobby(); });
+    else if (d.claim) return econ('claimMission', [d.claim], ok => { if (ok) { UI.msg = 'Meta batida: recompensa na conta salário. Pena que não vale para a PLR.'; sfx('coin'); confetti($('juice'), 30); } else UI.msg = 'Essa meta já foi paga hoje, ou ainda não foi batida.'; renderLobby(); });
     else if (d.pack) return econ('buy', [d.pack], r => { UI.msg = r.ok ? 'Depósito de demonstração (nada foi cobrado): +' + fmt(r.chips) + ' fichas na conta salário.' : r.msg; if (r.ok) { sfx('coin'); confetti($('juice'), 40); } renderLobby(); });
     else if ('club' in d) { P.club = d.club || null; Platform.save(); UI.msg = d.club ? 'Bem-vindo ao grupinho de fofoca!' : 'Você saiu do grupinho de fofoca.'; }
     else if (d.newclub) {
@@ -4205,9 +4249,16 @@ if (typeof document !== 'undefined') (function () {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.act === 'next') return nextHand();
     if (b.dataset.tip) {
-      if (!tipDealer(0, Number(b.dataset.tip))) return;
-      UI.tipped = G.handNo; UI.narIdx = G.history[G.history.length - 1].lines.length;
-      Platform.P.stats.tips = (Platform.P.stats.tips || 0) + 1; Platform.award('tip'); Platform.save();
+      const amt = Number(b.dataset.tip);
+      if (UI.online) { // mesa online: a caixinha sai das fichas da mesa no servidor, que também paga a conquista
+        if (UI.tipped === G.handNo) return;
+        const hand = G.handNo; UI.tipped = hand;
+        onApi('tip', { room: ON.room, token: ON.token, amount: amt }).then(r => { if (!r.ok && UI.online && G && G.handNo === hand) { UI.tipped = 0; dealerSay(r.msg || 'A caixinha não chegou. Tente de novo.'); render(); } });
+      } else {
+        if (!tipDealer(0, amt)) return;
+        UI.tipped = G.handNo; UI.narIdx = G.history[G.history.length - 1].lines.length;
+        if (!UI.table.practice) { Platform.P.stats.tips = (Platform.P.stats.tips || 0) + 1; Platform.award('tip'); Platform.save(); } // no Estágio a caixinha é só gentileza: treino não conta conquista
+      }
       fly($('seat-0').querySelector('.plate'), $('dk'));
       const d = $('dealer'); d.classList.remove('thanks'); void d.offsetWidth; d.classList.add('thanks');
       dealerSay(fill(any(SAY.thanks), Platform.P.nick === 'Jogador' ? SAY.pal : Platform.P.nick));
@@ -4281,7 +4332,7 @@ if (typeof document !== 'undefined') (function () {
   document.getElementById('mini-ret').addEventListener('click', () => miniOff());
   document.getElementById('mini-boss').addEventListener('click', showBoss);
 
-  Platform.load(); applyTheme(); applyDealer(); $('lbbg').innerHTML = bgChips(22); $('gbg').innerHTML = bgChips(12); showLobby('mesas');
+  Platform.load(); applyTheme(); accLook(); applyDealer(); $('lbbg').innerHTML = bgChips(22); $('gbg').innerHTML = bgChips(12); showLobby('mesas');
   $('tip').textContent = any(['Carregando planilhas importantíssimas…', 'Batendo o ponto por você…', 'Avisando o Tubarão que você chegou…', 'Escondendo esta aba do seu chefe…', 'Fingindo que isto é uma reunião…', 'Conferindo se o café já passou…']);
   setTimeout(() => { $('splash').classList.add('bye'); setTimeout(() => { $('splash').hidden = true; }, 450); }, 1400);
 })();

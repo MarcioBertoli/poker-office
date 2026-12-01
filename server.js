@@ -45,7 +45,7 @@ function loadEngine() {
   vm.runInContext(
     'Math.random = __rand; Platform.noSave = true;' + // embaralhamento e sorteios com gerador criptográfico
     'globalThis.__E = { use(g, hpl) { G = g; HANDS_PER_LEVEL = hpl; }, state() { return G; },' +
-    ' newGame, startHand, applyAction, advanceStreet, legal, makeView, botDecide, cardsText, scoreCat, fmt };' +
+    ' newGame, startHand, applyAction, advanceStreet, legal, makeView, botDecide, cardsText, scoreCat, fmt, tipDealer };' +
     'globalThis.__P = { Platform, ECON_KEYS, WELCOME_GD, PRIV_BUYINS };', ctx);
   return ctx;
 }
@@ -81,9 +81,22 @@ function writeDb() {
 function saveDb() { if (!dbTimer) dbTimer = setTimeout(writeDb, 300); }
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const passHash = (pass, salt) => crypto.scryptSync(String(pass), salt, 32).toString('hex');
-const fails = new Map(); // tentativas de senha erradas por apelido
-function blocked(key) { const f = fails.get(key); return !!f && f.n >= 8 && Date.now() - f.t < 10 * 60e3; }
-function failed(key) { const f = fails.get(key); if (!f || Date.now() - f.t > 10 * 60e3) fails.set(key, { n: 1, t: Date.now() }); else f.n++; }
+// Tentativas de senha erradas: o bloqueio é por nome + endereço de quem tenta (8 em 10 min), para um colega não conseguir trancar
+// a conta de outro de propósito. Um teto bem maior por nome segura quem tenta de muitos endereços.
+const fails = new Map();
+const FAIL_WIN = 10 * 60e3;
+function failCount(k) { const f = fails.get(k); return f && Date.now() - f.t < FAIL_WIN ? f.n : 0; }
+function blocked(key, ip) { return failCount(key + '|' + ip) >= 8 || failCount(key) >= 60; }
+function failed(key, ip) {
+  [key + '|' + ip, key].forEach(k => { const f = fails.get(k); if (!f || Date.now() - f.t > FAIL_WIN) fails.set(k, { n: 1, t: Date.now() }); else f.n++; });
+  if (fails.size > 20000) fails.forEach((f, k) => { if (Date.now() - f.t > FAIL_WIN) fails.delete(k); }); // não deixa a lista crescer sem fim
+}
+function clientIp(req) { // atrás do túnel (Tailscale/Cloudflare) o pedido chega de 127.0.0.1: o endereço real vem no cabeçalho do túnel
+  const sock = (req.socket && req.socket.remoteAddress) || '';
+  const local = sock === '127.0.0.1' || sock === '::1' || sock === '::ffff:127.0.0.1';
+  const fwd = local ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : ''; // o último da lista é o que o túnel acrescentou (o resto quem manda é o navegador)
+  return (fwd || sock).slice(0, 64);
+}
 function newSession(key) {
   const token = crypto.randomBytes(24).toString('hex');
   DB.sessions[sha(token)] = { u: key, t: Date.now() };
@@ -109,9 +122,14 @@ function fixEcon(p) { // garante os campos da carteira no formato certo (conta a
 }
 function econOf(u) { if (!u.profile) u.profile = {}; fixEcon(u.profile); const o = {}; ECON.forEach(k => { o[k] = u.profile[k]; }); return JSON.parse(JSON.stringify(o)); }
 function strip(p) { const o = {}; if (p && typeof p === 'object' && !Array.isArray(p)) Object.keys(p).forEach(k => { if (ECON.indexOf(k) < 0) o[k] = p[k]; }); return o; }
+function fixShared(p) { // empresa vem do navegador (o vínculo é verificado lá, em modo demonstração), mas entra na regra das mesas só de colegas: garante o formato
+  if (!Array.isArray(p.companies)) p.companies = [];
+  p.companies = p.companies.filter(c => c && typeof c === 'object' && typeof c.id === 'string').slice(0, 30);
+  if (p.company != null && (typeof p.company !== 'object' || typeof p.company.id !== 'string')) p.company = null;
+}
 function eco(u, fn) { // roda as regras da conta salário (as mesmas do jogo) sobre o perfil guardado aqui
   if (!u.profile || typeof u.profile !== 'object') u.profile = {};
-  fixEcon(u.profile);
+  fixEcon(u.profile); fixShared(u.profile);
   const Pl = ECO.Platform; Pl.P = u.profile; Pl.fresh = [];
   let r, fresh = [];
   try { r = fn(Pl); } finally { fresh = Array.from(Pl.fresh); Pl.P = null; Pl.fresh = []; }
@@ -156,13 +174,13 @@ const ACCOUNT = {
     const session = newSession(key); saveDb();
     return [200, { ok: true, nick, session, profile: DB.users[key].profile }];
   },
-  login(b) {
+  login(b, ip) {
     const key = cleanNick(b.nick).toLowerCase(), u = DB.users[key];
-    if (blocked(key)) return [429, { ok: false, msg: 'Muitas tentativas. Espere 10 minutos.' }];
-    const want = u ? Buffer.from(u.hash, 'hex') : crypto.randomBytes(32);
-    const got = Buffer.from(passHash(b.pass == null ? '' : b.pass, u ? u.salt : 'x'), 'hex');
-    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Nome ou senha não conferem.' }]; }
-    fails.delete(key);
+    if (blocked(key, ip)) return [429, { ok: false, msg: 'Muitas tentativas. Espere 10 minutos.' }];
+    const want = u && u.hash ? Buffer.from(u.hash, 'hex') : crypto.randomBytes(32);
+    const got = Buffer.from(passHash(b.pass == null ? '' : b.pass, u && u.salt ? u.salt : 'x'), 'hex');
+    if (!u || !u.hash || !crypto.timingSafeEqual(want, got)) { failed(key, ip); return [401, { ok: false, msg: 'Nome ou senha não conferem.' }]; }
+    fails.delete(key + '|' + ip);
     const session = newSession(key); saveDb();
     econOf(u);
     return [200, { ok: true, nick: u.nick, session, profile: u.profile, seat: seatOf(key) }];
@@ -177,7 +195,8 @@ const ACCOUNT = {
     const u = userOf(b.session);
     if (!u) return [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
     if (!okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil inválido ou grande demais.' }];
-    u.profile = Object.assign(strip(b.profile), econOf(u)); u.updated = Date.now(); saveDb(); // do navegador só vale o que não é carteira
+    // do navegador só vale o que não é carteira; "partial" (aba fechando, sem a foto) junta ao perfil guardado em vez de trocar
+    u.profile = Object.assign(b.partial ? strip(u.profile) : {}, strip(b.profile), econOf(u)); u.updated = Date.now(); saveDb();
     return [200, { ok: true, econ: econOf(u) }];
   },
   op(b) {
@@ -600,6 +619,20 @@ const API = {
     m.away = false;
     return [200, { ok: act(room, m.seat, { type: b.type, amount: b.amount }) }];
   },
+  tip(b) { // caixinha para o dealer depois de ganhar um pote: sai das fichas da mesa; a conquista "Mão aberta" é paga na conta
+    const { room, m } = find(b.room, b.token);
+    if (!m) return [404, { ok: false, msg: 'Sala não encontrada.' }];
+    if (room.state !== 'playing' || m.seat < 0 || m.placed || room.over || room.G.phase !== 'showdown') return [409, { ok: false, msg: 'A caixinha só vale logo depois de ganhar um pote.' }];
+    const tag = room.gameId + ':' + room.G.handNo;
+    if (m.tipped === tag) return [409, { ok: false, msg: 'Você já deu caixinha nesta mão.' }];
+    E.use(room.G, room.hpl);
+    if (!E.tipDealer(m.seat, b.amount)) return [409, { ok: false, msg: 'Essa caixinha não cabe no pote que você ganhou.' }];
+    m.tipped = tag; room.touched = Date.now();
+    const u = DB.users[m.user];
+    if (u) { const r = eco(u, Pl => { Pl.P.stats.tips = (Pl.P.stats.tips || 0) + 1; Pl.award('tip'); }); send(m, 'conta', { econ: econOf(u), fresh: r.fresh }); }
+    pushState(room);
+    return [200, { ok: true }];
+  },
   leave(b) {
     const { room, m } = find(b.room, b.token);
     if (!m) return [200, { ok: true }];
@@ -642,7 +675,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return; }
   if (req.method === 'GET' && p === '/api/ping') return json(res, 200, { ok: true, app: 'poker-office', rooms: rooms.size });
   if (req.method === 'POST' && p.indexOf('/api/conta/') === 0 && Object.prototype.hasOwnProperty.call(ACCOUNT, p.slice(11))) {
-    readBody(req, PROFILE_MAX + 4096).then(b => ACCOUNT[p.slice(11)](b && typeof b === 'object' ? b : {})).then(r => json(res, r[0], r[1]))
+    readBody(req, PROFILE_MAX + 4096).then(b => ACCOUNT[p.slice(11)](b && typeof b === 'object' ? b : {}, clientIp(req))).then(r => json(res, r[0], r[1]))
       .catch(() => json(res, 400, { ok: false, msg: 'Pedido inválido ou grande demais.' }));
     return;
   }
@@ -666,7 +699,8 @@ Object.keys(DB.users).forEach(k => { // as mesas ficam só na memória: quem est
   delete u.hold;
 });
 process.on('exit', () => { if (dbTimer) { clearTimeout(dbTimer); writeDb(); } }); // não perde o último salvamento ao fechar
-process.on('SIGINT', () => process.exit(0));
+// Ctrl+C, fechar a janela preta (SIGHUP no Windows) ou Ctrl+Break: sai pelo caminho normal, que grava o último salvamento
+['SIGINT', 'SIGHUP', 'SIGBREAK', 'SIGTERM'].forEach(sig => { try { process.on(sig, () => process.exit(0)); } catch (e) { /* sinal que não existe neste sistema */ } });
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log('Poker Office no ar.');

@@ -15,10 +15,10 @@ let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('FALHOU: ' + msg); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let base = '';
-function post(name, body) {
+function post(name, body, extra) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const req = http.request(base + '/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } }, res => {
+    const req = http.request(base + '/api/' + name, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) }, extra || {}) }, res => {
       let t = ''; res.on('data', c => { t += c; }); res.on('end', () => { try { resolve(JSON.parse(t)); } catch (e) { reject(e); } });
     });
     req.on('error', reject); req.end(data);
@@ -75,6 +75,18 @@ async function main() {
   ok(!(await post('conta/op', { session: lg.session, op: 'tx', args: ['x', 99999] })).ok, 'operação que não existe é recusada');
   ok(!(await post('conta/op', { session: 'inventada', op: 'claimDaily' })).ok, 'sessão inventada não mexe na carteira');
   ok(!(await post('conta/save', { session: lg.session, profile: 'x' })).ok, 'perfil inválido é recusado');
+  await post('conta/save', { session: lg.session, profile: { theme: 'light', avatar: { img: 'data:image/jpeg;base64,AAAA' } } });
+  await post('conta/save', { session: lg.session, profile: { theme: 'dark' }, partial: true });
+  const mp = (await me(lg.session)).profile;
+  ok(mp.theme === 'dark' && mp.avatar && mp.avatar.img, 'salvamento parcial (aba fechando, sem a foto) mantém a foto guardada');
+  await post('conta/save', { session: lg.session, profile: { theme: 'dark', companies: 'x', company: 5 } });
+  const ms = await post('sit', { session: lg.session, table: 'rh|300|1000|5|misto|e' });
+  ok(!ms.ok && /carteira assinada/.test(ms.msg), 'empresa em formato errado não derruba o pedido (' + ms.msg + ')');
+  const ipA = { 'X-Forwarded-For': '203.0.113.7' }, ipB = { 'X-Forwarded-For': '1.2.3.4, 198.51.100.9' };
+  for (let k = 0; k < 8; k++) await post('conta/login', { nick: 'Carla', pass: 'chute-' + k }, ipA);
+  const lkA = await post('conta/login', { nick: 'Carla', pass: 'teste-1234' }, ipA), lkB = await post('conta/login', { nick: 'Carla', pass: 'teste-1234' }, ipB);
+  ok(!lkA.ok && /tentativas/.test(lkA.msg) && lkB.ok, 'senha errada em série bloqueia só o endereço que tentou, não a dona da conta');
+  if (lkB.ok) await post('conta/logout', { session: lkB.session });
   await post('conta/logout', { session: lg.session });
   ok(!(await me(lg.session)).ok, 'sair encerra a sessão');
   await sleep(500);
@@ -96,6 +108,7 @@ async function main() {
 
   const players = [a, b, c].map((p, i) => ({ token: p.token, i, states: 0, last: null, room: null }));
   let total = 0, hands = 0, done = false, wrongTurn = null, finish;
+  const tips = { ok: 0, twice: 0, wrong: 0, early: false, chance: 0 };
   const end = new Promise(r => { finish = r; });
   players.forEach(pl => {
     pl.req = listen(a.room, pl.token, (ev, d) => {
@@ -117,6 +130,13 @@ async function main() {
       if (!total) total = sum;
       ok(sum === total, 'fichas conservadas (' + sum + ' de ' + total + ')');
       hands = Math.max(hands, d.handNo);
+      if (d.phase === 'showdown' && meP.won > 0 && !d.gameOver && pl.tipHand !== d.handNo && d.bb <= meP.won && d.bb < meP.stack) { // ganhou o pote: dá caixinha (e tenta dar de novo, o que é recusado)
+        pl.tipHand = d.handNo; tips.chance++;
+        post('tip', { room: a.room, token: pl.token, amount: d.bb }).then(r => {
+          if (r.ok) { tips.ok++; post('tip', { room: a.room, token: pl.token, amount: d.bb }).then(r2 => { if (r2.ok) tips.twice++; }); }
+        });
+      }
+      if (d.phase === 'betting' && d.toAct === 0 && !tips.early) { tips.early = true; post('tip', { room: a.room, token: pl.token, amount: 1 }).then(r => { if (r.ok) tips.wrong++; }); }
       if (d.phase === 'betting') {
         if (d.toAct === 0) { // minha vez: joga solto para a partida acabar rápido
           const r = Math.random();
@@ -151,7 +171,9 @@ async function main() {
   ok(players.every(pl => pl.room.state === 'lobby'), 'sala volta para a espera no fim');
   const res = players.map(pl => pl.last.res);
   ok(res.every(r => r && r.place >= 1 && r.place <= 3) && new Set(res.map(r => r.place)).size === 3, 'cada um recebe a sua colocação: ' + res.map(r => r && r.place).join(', '));
-  const pr = await Promise.all([A, B, C].map(async x => (await me(x.session)).profile.stats.prizes));
+  const profs = await Promise.all([A, B, C].map(async x => (await me(x.session)).profile)), pr = profs.map(p => p.stats.prizes);
+  ok((tips.ok > 0 || !tips.chance) && tips.twice === 0 && tips.wrong === 0, 'caixinha só depois de ganhar o pote e uma vez por mão (' + tips.ok + ' dadas)');
+  ok(!tips.ok || profs.some(p => p.badges.tip && p.stats.tips > 0), 'a caixinha paga a conquista "Mão aberta" na conta');
   ok(pr.reduce((s, v) => s + v, 0) === 900 && pr.indexOf(630) >= 0 && pr.indexOf(270) >= 0, 'pote de 900: 70% para o 1º e 30% para o 2º (' + pr.join(', ') + ')');
   console.log('Partida de teste: ' + hands + ' mãos, colocações: ' + res.map(r => r && r.place).join(', '));
   players.forEach(pl => pl.req.destroy());
