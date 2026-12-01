@@ -10,6 +10,7 @@
    (long-polling) e o servidor responde quando há novidade; funciona atrás de
    qualquer túnel ou proxy.
    ===================================================================== */
+process.env.TZ = process.env.TZ || 'America/Sao_Paulo'; // o "dia" do ponto e das metas é o de Brasília, para todo mundo
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -28,22 +29,27 @@ const BOT_STYLES = ['conservador', 'agressivo', 'equilibrado'];
 const SPEED = Number(process.env.PO_SPEED) || 1; // só para o teste automático: acelera as esperas
 const wait = (fn, ms) => setTimeout(fn, ms / SPEED);
 
-/* ---------- motor: Parte 1 do index.html, dentro de um contexto isolado ---------- */
+/* ---------- motor (Parte 1) e regras da conta salário (Parte 2) do index.html, dentro de um contexto isolado ----------
+   O servidor usa exatamente as mesmas regras do jogo para buy-in, prêmio, ponto, compras e metas: assim o saldo
+   de quem tem conta é calculado aqui, e não no navegador. */
 function loadEngine() {
   const html = fs.readFileSync(INDEX, 'utf8');
   const start = html.indexOf('<script>');
   const bots = html.indexOf('function botDecide(');
   const end = html.indexOf('\n/* =====', bots);
-  if (start < 0 || bots < 0 || end < 0) throw new Error('Não achei o motor do jogo no index.html.');
+  const pend = html.indexOf('/* ---------- Testes', end);
+  if (start < 0 || bots < 0 || end < 0 || pend < 0) throw new Error('Não achei o motor do jogo no index.html.');
   const ctx = vm.createContext({ __rand: () => crypto.randomInt(0, 0x100000000) / 0x100000000 });
   vm.runInContext(html.slice(start + 8, end), ctx, { filename: 'motor(index.html)' });
+  vm.runInContext(html.slice(end, pend), ctx, { filename: 'plataforma(index.html)' });
   vm.runInContext(
-    'Math.random = __rand;' + // embaralhamento com gerador criptográfico
+    'Math.random = __rand; Platform.noSave = true;' + // embaralhamento e sorteios com gerador criptográfico
     'globalThis.__E = { use(g, hpl) { G = g; HANDS_PER_LEVEL = hpl; }, state() { return G; },' +
-    ' newGame, startHand, applyAction, advanceStreet, legal, makeView, botDecide, cardsText };', ctx);
-  return ctx.__E;
+    ' newGame, startHand, applyAction, advanceStreet, legal, makeView, botDecide, cardsText, scoreCat, fmt };' +
+    'globalThis.__P = { Platform, ECON_KEYS, WELCOME_GD, PRIV_BUYINS };', ctx);
+  return ctx;
 }
-const E = loadEngine();
+const CTX = loadEngine(), E = CTX.__E, ECO = CTX.__P;
 
 /* ---------- contas: apelido + senha; o perfil (fichas, conquistas, compras) fica salvo neste PC ---------- */
 const DATA_DIR = process.env.PO_DATA || path.join(__dirname, 'dados');
@@ -86,42 +92,135 @@ function newSession(key) {
   return token;
 }
 function userOf(session) { const s = DB.sessions[sha(session || '')]; return s ? DB.users[s.u] : null; }
+function keyOf(session) { const s = DB.sessions[sha(session || '')]; return s && DB.users[s.u] ? s.u : null; }
 function okProfile(p) { return !!p && typeof p === 'object' && !Array.isArray(p) && Buffer.byteLength(JSON.stringify(p)) <= PROFILE_MAX; }
+/* ---------- carteira: saldo, ponto, compras, metas e conquistas são do servidor; o resto do perfil (foto, tema, empresa...) vem do navegador ---------- */
+const ECON = Array.from(ECO.ECON_KEYS);
+function fixEcon(p) { // garante os campos da carteira no formato certo (conta antiga ou arquivo mexido à mão)
+  const d = ECO.Platform.defaults();
+  ECON.forEach(k => {
+    const v = p[k], dv = d[k];
+    const bad = v === undefined || (dv !== null && (Array.isArray(dv) ? !Array.isArray(v) : typeof v !== typeof dv || (typeof dv === 'object' && (v === null || Array.isArray(v)))));
+    if (bad) p[k] = dv;
+  });
+  if (!Number.isFinite(p.gd)) p.gd = 0;
+  p.stats = Object.assign(d.stats, p.stats);
+  if (p.active && (typeof p.active !== 'object' || !Number.isFinite(p.active.cost))) p.active = null;
+}
+function econOf(u) { if (!u.profile) u.profile = {}; fixEcon(u.profile); const o = {}; ECON.forEach(k => { o[k] = u.profile[k]; }); return JSON.parse(JSON.stringify(o)); }
+function strip(p) { const o = {}; if (p && typeof p === 'object' && !Array.isArray(p)) Object.keys(p).forEach(k => { if (ECON.indexOf(k) < 0) o[k] = p[k]; }); return o; }
+function eco(u, fn) { // roda as regras da conta salário (as mesmas do jogo) sobre o perfil guardado aqui
+  if (!u.profile || typeof u.profile !== 'object') u.profile = {};
+  fixEcon(u.profile);
+  const Pl = ECO.Platform; Pl.P = u.profile; Pl.fresh = [];
+  let r, fresh = [];
+  try { r = fn(Pl); } finally { fresh = Array.from(Pl.fresh); Pl.P = null; Pl.fresh = []; }
+  u.updated = Date.now(); saveDb();
+  return { r, fresh };
+}
+function newAccount(u) { eco(u, Pl => { Pl.tx('Bônus de boas-vindas', ECO.WELCOME_GD); Pl.roll(); }); }
+function refundPub(u, why) { // devolve o buy-in de uma mesa de departamento que não chegou a começar
+  eco(u, Pl => { const a = Pl.P.active; if (!a) return; const tb = Pl.table(a.id); if (a.cost) Pl.tx(why, a.cost); if (tb) Pl.P.stats.rake -= tb.fee; Pl.P.active = null; });
+}
+function seatOf(key) { // mesa ou sala em que a conta ainda está (para voltar depois de recarregar a página)
+  let best = null;
+  rooms.forEach(room => {
+    if (room.state === 'closed') return;
+    room.members.forEach(m => {
+      if (m.user !== key || m.left || m.forfeit || m.placed) return;
+      const s = { room: room.code, token: m.token, pub: room.pub || null, state: room.state };
+      if (!best || (room.state === 'playing' && best.state !== 'playing')) best = s;
+    });
+  });
+  return best;
+}
+const OPS = { // operações da carteira que o jogo pede ao servidor
+  claimDaily: Pl => Pl.claimDaily(),
+  claimFolha: Pl => Pl.claimFolha(),
+  claimMission: (Pl, a) => Pl.claimMission(String(a[0])),
+  buy: (Pl, a) => Pl.buy(String(a[0])),
+  buyItem: (Pl, a) => Pl.buyItem(String(a[0])),
+  gift: (Pl, a) => Pl.gift(String(a[0]), cleanNick(a[1])),
+  spin: Pl => Pl.spin()
+};
 const ACCOUNT = {
   register(b) {
     const nick = cleanNick(b.nick), key = nick.toLowerCase(), pass = String(b.pass == null ? '' : b.pass);
-    if (nick.length < 2 || key === 'jogador') return [400, { ok: false, msg: 'Informe o nome da empresa, com pelo menos 2 letras.' }];
+    if (nick.length < 2 || key === 'jogador') return [400, { ok: false, msg: 'Escolha um nome com pelo menos 2 letras.' }];
     if (pass.length < 4 || pass.length > 72) return [400, { ok: false, msg: 'A senha precisa ter de 4 a 72 caracteres.' }];
-    if (DB.users[key]) return [409, { ok: false, msg: 'Essa empresa já está cadastrada. Use "Entrar" ou escolha outro nome.' }];
+    if (DB.users[key]) return [409, { ok: false, msg: 'Esse nome já tem cadastro. Use "Entrar" ou escolha outro nome.' }];
     if (b.profile != null && !okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil grande demais para salvar.' }];
     const salt = crypto.randomBytes(16).toString('hex');
-    DB.users[key] = { nick, salt, hash: passHash(pass, salt), profile: b.profile || null, created: Date.now(), updated: Date.now() };
+    DB.users[key] = { nick, salt, hash: passHash(pass, salt), profile: strip(b.profile), created: Date.now(), updated: Date.now() };
+    newAccount(DB.users[key]); // a carteira começa aqui, com o bônus de boas-vindas (o saldo do navegador não vale)
     const session = newSession(key); saveDb();
-    return [200, { ok: true, nick, session, profile: null }];
+    return [200, { ok: true, nick, session, profile: DB.users[key].profile }];
   },
   login(b) {
     const key = cleanNick(b.nick).toLowerCase(), u = DB.users[key];
     if (blocked(key)) return [429, { ok: false, msg: 'Muitas tentativas. Espere 10 minutos.' }];
     const want = u ? Buffer.from(u.hash, 'hex') : crypto.randomBytes(32);
     const got = Buffer.from(passHash(b.pass == null ? '' : b.pass, u ? u.salt : 'x'), 'hex');
-    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Empresa ou senha não conferem.' }]; }
+    if (!u || !crypto.timingSafeEqual(want, got)) { failed(key); return [401, { ok: false, msg: 'Nome ou senha não conferem.' }]; }
     fails.delete(key);
     const session = newSession(key); saveDb();
-    return [200, { ok: true, nick: u.nick, session, profile: u.profile }];
+    econOf(u);
+    return [200, { ok: true, nick: u.nick, session, profile: u.profile, seat: seatOf(key) }];
   },
   me(b) {
-    const u = userOf(b.session);
-    return u ? [200, { ok: true, nick: u.nick, profile: u.profile }] : [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
+    const key = keyOf(b.session), u = key && DB.users[key];
+    if (!u) return [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
+    econOf(u);
+    return [200, { ok: true, nick: u.nick, profile: u.profile, seat: seatOf(key) }];
   },
   save(b) {
     const u = userOf(b.session);
     if (!u) return [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
     if (!okProfile(b.profile)) return [400, { ok: false, msg: 'Perfil inválido ou grande demais.' }];
-    u.profile = b.profile; u.updated = Date.now(); saveDb();
-    return [200, { ok: true }];
+    u.profile = Object.assign(strip(b.profile), econOf(u)); u.updated = Date.now(); saveDb(); // do navegador só vale o que não é carteira
+    return [200, { ok: true, econ: econOf(u) }];
   },
-  logout(b) { delete DB.sessions[sha(b.session || '')]; saveDb(); return [200, { ok: true }]; }
+  op(b) {
+    const u = userOf(b.session);
+    if (!u) return [401, { ok: false, msg: 'Sessão encerrada. Entre de novo.' }];
+    if (!Object.prototype.hasOwnProperty.call(OPS, b.op)) return [400, { ok: false, msg: 'Operação inválida.' }];
+    const args = Array.isArray(b.args) ? b.args.slice(0, 3) : [];
+    const { r, fresh } = eco(u, Pl => OPS[b.op](Pl, args));
+    return [200, { ok: true, ret: r === undefined ? null : JSON.parse(JSON.stringify(r)), econ: econOf(u), fresh }];
+  },
+  logout(b) { delete DB.sessions[sha(b.session || '')]; saveDb(); return [200, { ok: true }]; },
+  social(b) { // entrar com Google ou Facebook: confere o token direto com o Google/Facebook e abre (ou cria) a conta
+    const prov = b.provider === 'google' || b.provider === 'facebook' ? b.provider : '', token = String(b.token || '').slice(0, 4096);
+    if (!prov || !token) return [400, { ok: false, msg: 'Pedido inválido.' }];
+    const name = prov === 'google' ? 'Google' : 'Facebook', appId = SOCIAL_IDS[prov];
+    if (!appId) return [400, { ok: false, msg: 'Entrar com ' + name + ' não está ativado neste servidor.' }];
+    return verifySocial(prov, token, appId).then(who => {
+      if (!who) return [401, { ok: false, msg: 'Não deu para confirmar a sua conta ' + name + '. Tente de novo.' }];
+      const key = prov + ':' + who.id; let u = DB.users[key], created = false; // a chave tem ":", que nunca aparece num nome limpo: não colide com conta de senha
+      if (!u) { u = DB.users[key] = { nick: cleanNick(who.name), social: prov, profile: { nick: cleanNick(who.name) }, created: Date.now(), updated: Date.now() }; newAccount(u); created = true; }
+      const session = newSession(key); saveDb(); econOf(u);
+      return [200, { ok: true, nick: u.nick, session, profile: u.profile, created, seat: seatOf(key) }];
+    }).catch(() => [502, { ok: false, msg: 'O servidor não conseguiu falar com o ' + name + '. Tente de novo.' }]);
+  }
 };
+// IDs públicos do login social: os mesmos do index.html (GOOGLE_CLIENT_ID e FACEBOOK_APP_ID); dá para trocar por variável de ambiente
+const SOCIAL_IDS = (() => {
+  const html = fs.readFileSync(INDEX, 'utf8'), get = n => { const m = new RegExp('const ' + n + "\\s*=\\s*'([^']*)'").exec(html); return m ? m[1] : ''; };
+  return { google: process.env.PO_GOOGLE_CLIENT_ID || get('GOOGLE_CLIENT_ID'), facebook: process.env.PO_FACEBOOK_APP_ID || get('FACEBOOK_APP_ID') };
+})();
+async function verifySocial(prov, token, appId) {
+  const getJson = async (url, headers) => { const r = await fetch(url, { headers: headers || {}, signal: AbortSignal.timeout(8000) }); return r.ok ? r.json() : null; };
+  if (prov === 'google') { // o token tem de ter sido emitido para ESTE jogo (aud = Client ID)
+    const info = await getJson('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
+    if (!info || (info.aud !== appId && info.azp !== appId) || !info.sub) return null;
+    const me = await getJson('https://openidconnect.googleapis.com/v1/userinfo', { Authorization: 'Bearer ' + token });
+    return { id: info.sub, name: (me && (me.given_name || me.name)) || 'Jogador' };
+  }
+  const app = await getJson('https://graph.facebook.com/app?access_token=' + encodeURIComponent(token)); // o token tem de ser DESTE app
+  if (!app || String(app.id) !== String(appId)) return null;
+  const me = await getJson('https://graph.facebook.com/me?fields=id,first_name,name&access_token=' + encodeURIComponent(token));
+  return me && me.id ? { id: me.id, name: me.first_name || me.name || 'Jogador' } : null;
+}
 
 /* ---------- salas ---------- */
 const rooms = new Map();
@@ -144,14 +243,14 @@ function uniqueNick(room, nick) {
   while (taken.has(n.toLowerCase())) n = nick.slice(0, 14) + ' ' + (k++);
   return n;
 }
-function createRoom(nick) {
+function createRoom(key) {
   if (rooms.size >= MAX_ROOMS) return { err: 'O servidor está cheio de salas. Tente mais tarde.' };
   const room = { code: newCode(), members: [], state: 'lobby', G: null, hpl: 5, stack: 1000, gameId: 0, timer: null, seats: null, holeLog: {}, touched: Date.now() };
   rooms.set(room.code, room);
-  return { room, member: addMember(room, nick) };
+  return { room, member: addMember(room, key) };
 }
-function addMember(room, nick) {
-  const m = { token: crypto.randomBytes(18).toString('hex'), nick: uniqueNick(room, cleanNick(nick)), waiters: new Set(), q: [], seq: 1, seen: Date.now(), wasOnline: true, seat: -1, away: false, left: false };
+function addMember(room, key) { // cada lugar é de uma conta: é dela que sai a entrada e para ela que vai o prêmio
+  const m = { token: crypto.randomBytes(18).toString('hex'), user: key, nick: uniqueNick(room, cleanNick(DB.users[key].nick)), waiters: new Set(), q: [], seq: 1, seen: Date.now(), wasOnline: true, seat: -1, away: false, left: false, paid: 0, placed: 0, forfeit: false, result: null };
   room.members.push(m);
   return m;
 }
@@ -162,7 +261,7 @@ function roomInfo(room, me) {
   return {
     code: room.code, state: room.state, gameId: room.gameId, pub: !!room.pub, startsIn: room.startAt ? Math.max(0, room.startAt - Date.now()) : 0,
     players: list.map(m => ({ nick: m.nick, online: isOnline(m), you: m === me, host: m === list[0], seated: m.seat >= 0 })),
-    youHost: list[0] === me, max: NSEATS
+    youHost: list[0] === me, max: NSEATS, buy: room.buy || 0
   };
 }
 
@@ -193,14 +292,15 @@ function viewFor(room, v, fx) {
       lastAction: p.lastAction, revealed: p.revealed, won: p.won, hand: show ? p.hand : null
     });
   }
-  const alive = G.players.filter(p => p.stack > 0).length;
+  const me = room.seats[v];
   let gameOver = null;
-  if (G.phase === 'showdown') { // quem zerou as fichas perdeu; quem ficou sozinho com fichas ganhou
+  if (G.phase === 'showdown') { // quem zerou as fichas perdeu; no fim da partida, quem ficou em 1º ganhou
     if (G.players[v].stack <= 0) gameOver = 'lose';
-    else if (alive <= 1) gameOver = 'win';
+    else if (room.over) gameOver = me && me.placed === 1 ? 'win' : 'lose';
   }
   return {
-    gameId: room.gameId, code: room.code, hpl: room.hpl,
+    gameId: room.gameId, code: room.code, hpl: room.hpl, pub: room.pub || null, buy: room.pub ? 0 : room.buy || 0,
+    res: me && me.result ? Object.assign({}, me.result) : null,
     players, dealer: rot(G.dealer), sbIdx: rot(G.sbIdx), bbIdx: rot(G.bbIdx),
     handNo: G.handNo, level: G.level, sb: G.sb, bb: G.bb,
     deck: [], board: G.board.slice(), street: G.street, currentBet: G.currentBet, minRaise: G.minRaise, toAct: rot(G.toAct),
@@ -223,9 +323,10 @@ function startGame(room) {
   clearTimeout(room.timer); room.timer = null; room.startAt = 0;
   if (room.state !== 'lobby' || rooms.get(room.code) !== room) return;
   const humans = present(room).slice(0, NSEATS);
-  if (!humans.length) { rooms.delete(room.code); return; }
+  if (!humans.length) { dropRoom(room); return; }
   E.newGame({ stack: room.stack, hpl: room.hpl, styles: room.styles || BOT_STYLES });
-  room.G = E.state(); room.gameId++; room.over = false; room.holeLog = {};
+  room.G = E.state(); room.gameId++; room.over = false; room.holeLog = {}; room.settled = '';
+  humans.forEach(m => { m.placed = 0; m.forfeit = false; m.result = null; m.fresh = []; });
   room.seats = [];
   // humanos em assentos sorteados. Departamento: os lugares vagos ficam com os bots. Sala privada: ficam vazios (sem bots).
   const solo = !room.pub;
@@ -246,6 +347,7 @@ function startGame(room) {
 }
 function beginHand(room) {
   E.use(room.G, room.hpl);
+  room.handStart = room.G.players.map(p => p.stack); // para desempatar quem cai na mesma mão
   E.startHand();
   room.holeLog[room.G.handNo] = room.G.players.map(p => (p.out ? '' : E.cardsText(p.hole)));
   delete room.holeLog[room.G.handNo - 13];
@@ -264,14 +366,80 @@ function schedule(room, extra) {
       room.timer = wait(() => autoAct(room, i), extra + (gone ? AWAY_MS : TURN_MS));
     }
   } else if (G.phase === 'deal') {
-    room.timer = wait(() => { E.use(room.G, room.hpl); E.advanceStreet(); pushState(room); schedule(room); }, extra + (G.runout ? 1400 : 850));
+    room.timer = wait(() => { E.use(room.G, room.hpl); E.advanceStreet(); if (room.G.phase === 'showdown') settleHand(room); pushState(room); schedule(room); }, extra + (G.runout ? 1400 : 850));
   } else if (G.phase === 'showdown') {
-    const humansAlive = room.seats.some((m, s) => m && !m.left && G.players[s].stack > 0);
-    const alive = G.players.filter(p => p.stack > 0).length;
+    settleHand(room);
     const pause = G.results && G.results[0].uncontested ? 4600 : 7600;
-    if (alive <= 1 || !humansAlive) { room.timer = wait(() => endGame(room), pause); }
-    else room.timer = wait(() => beginHand(room), pause);
+    room.timer = wait(() => (room.over ? endGame(room) : beginHand(room)), pause);
   }
+}
+/* ---------- fichas da mesa x conta salário ----------
+   Fim de cada mão: missões, conquistas e estatísticas de cada jogador (no servidor). Quem zerou recebe a colocação na hora;
+   quem sai no meio perde a entrada e não ocupa colocação. Departamento: prêmio pela tabela do setor (bots não recebem).
+   Sala privada: o pote é a soma das entradas; com 2 jogadores o 1º leva tudo, com 3 ou 4 é 70% / 30%. */
+const privPrizes = room => { const pot = room.pot || 0; return room.paidN <= 2 ? [pot] : [Math.floor(pot * 0.7), pot - Math.floor(pot * 0.7)]; };
+function payPlace(room, m, place) {
+  m.placed = place;
+  const u = DB.users[m.user]; let prize = 0, buy = room.buy || 0, fee = 0;
+  if (u && room.pub) {
+    const r = eco(u, Pl => (Pl.P.active && Pl.P.active.room === room.code ? Pl.settle(place) : null));
+    if (r.r) { prize = r.r.prize; buy = r.r.tb.buy; fee = r.r.tb.fee; }
+    m.fresh = (m.fresh || []).concat(r.fresh);
+  } else if (u) {
+    prize = privPrizes(room)[place - 1] || 0;
+    const r = eco(u, Pl => {
+      const S = Pl.P.stats;
+      if (prize) { Pl.tx('Prêmio da sala privada ' + room.code + ' (' + place + 'º lugar)', prize); S.prizes += prize; }
+      S.games++; if (place === 1) { S.wins++; Pl.award('champ'); }
+      if (place <= 2) { S.podiums++; Pl.bump('podium'); }
+    });
+    room.paidOut += prize; if (u.hold) delete u.hold[room.code];
+    m.fresh = (m.fresh || []).concat(r.fresh);
+  }
+  m.result = { place, prize, buy, fee };
+}
+function settleHand(room) {
+  const G = room.G, tag = room.gameId + ':' + G.handNo;
+  if (room.settled === tag) return; room.settled = tag;
+  const sd = !!(G.results && G.results[0] && !G.results[0].uncontested), touched = new Set();
+  room.seats.forEach((m, s) => {
+    const p = G.players[s]; if (!m || m.forfeit || m.placed || p.out || p.empty) return;
+    const u = DB.users[m.user]; if (!u) return;
+    const r = eco(u, Pl => Pl.handEnd({ won: p.won > 0, amount: p.won, cat: p.won > 0 && sd && p.hand ? E.scoreCat(p.hand.score) : -1 }));
+    m.fresh = (m.fresh || []).concat(r.fresh); touched.add(m);
+  });
+  const inGame = s => !G.players[s].empty && !(room.seats[s] && room.seats[s].forfeit);
+  const alive = []; G.players.forEach((p, s) => { if (p.stack > 0 && inGame(s)) alive.push(s); });
+  const bust = []; room.seats.forEach((m, s) => { if (m && !m.forfeit && !m.placed && G.players[s].stack <= 0) bust.push(s); });
+  bust.sort((a, b) => (room.handStart[b] || 0) - (room.handStart[a] || 0) || a - b); // quem tinha mais fichas no começo da mão fica na frente
+  bust.forEach((s, i) => { payPlace(room, room.seats[s], alive.length + 1 + i); touched.add(room.seats[s]); });
+  if (alive.length <= 1 || !alive.some(s => room.seats[s])) { // acabou: sobrou um só, ou nenhum jogador de verdade com fichas
+    room.over = true;
+    alive.slice().sort((a, b) => G.players[b].stack - G.players[a].stack || a - b).forEach((s, i) => { const m = room.seats[s]; if (m && !m.placed) { payPlace(room, m, i + 1); touched.add(m); } });
+    const w = room.seats.find(m => m && m.placed === 1), rest = (room.pot || 0) - (room.paidOut || 0);
+    if (!room.pub && w && rest > 0) { // colocação sem dono (quem saiu no meio): a sobra do pote fica com o 1º
+      eco(DB.users[w.user], Pl => { Pl.tx('Sobra do pote da sala ' + room.code + ' (lugares vagos)', rest); Pl.P.stats.prizes += rest; });
+      room.paidOut += rest; w.result.prize += rest; touched.add(w);
+    }
+  }
+  touched.forEach(m => { const u = DB.users[m.user]; if (u && !m.left) { send(m, 'conta', { econ: econOf(u), fresh: m.fresh || [] }); m.fresh = []; } });
+}
+function forfeit(room, m) { // saiu no meio da partida: perde a entrada
+  if (room.state !== 'playing' || m.seat < 0 || m.forfeit || m.placed) return;
+  m.forfeit = true;
+  const u = DB.users[m.user]; if (!u) return;
+  if (room.pub) eco(u, Pl => { if (Pl.P.active && Pl.P.active.room === room.code) Pl.settle(NSEATS); });
+  else { eco(u, Pl => { Pl.P.stats.games++; }); if (u.hold) delete u.hold[room.code]; }
+}
+function refundSeat(room, m, why) { // saiu antes de a mesa começar: devolve o buy-in
+  const u = DB.users[m.user];
+  if (u && room.pub && m.paid && u.profile && u.profile.active && u.profile.active.room === room.code) refundPub(u, why);
+  m.paid = 0;
+}
+function dropRoom(room) { // fecha a sala acertando as contas de quem ainda estava nela
+  clearTimeout(room.timer); room.timer = null;
+  room.members.forEach(m => { if (m.left) return; if (room.state === 'lobby') refundSeat(room, m, 'Mesa cancelada: buy-in devolvido'); else forfeit(room, m); });
+  if (rooms.get(room.code) === room) rooms.delete(room.code);
 }
 function autoAct(room, i) {
   E.use(room.G, room.hpl);
@@ -284,6 +452,7 @@ function act(room, i, a) {
   const amount = Number.isFinite(Number(a && a.amount)) ? Math.floor(Number(a.amount)) : 0;
   if (!E.applyAction(i, { type, amount })) return false;
   room.touched = Date.now();
+  if (room.G.phase === 'showdown') settleHand(room); // acerta as contas antes de mandar a mesa: a tela final já sai com o resultado
   pushState(room);
   schedule(room);
   return true;
@@ -295,16 +464,18 @@ function endGame(room) {
     room.timer = setTimeout(() => rooms.delete(room.code), 5 * 60e3); room.timer.unref();
     return;
   }
-  room.state = 'lobby'; room.members.forEach(m => { m.seat = -1; m.away = false; });
+  room.state = 'lobby'; room.over = false; room.buy = 0; room.pot = 0; room.paidOut = 0;
+  room.members.forEach(m => { m.seat = -1; m.away = false; m.paid = 0; m.placed = 0; m.forfeit = false; m.result = null; });
   room.members = room.members.filter(m => !m.left);
   if (!room.members.length) { rooms.delete(room.code); return; }
   pushRoom(room);
 }
 function leave(room, m) {
+  if (room.state === 'lobby') refundSeat(room, m, 'Desistiu da fila: buy-in devolvido'); else forfeit(room, m);
   m.left = true;
   send(m, 'bye', {});
   if (room.state === 'lobby') room.members = room.members.filter(x => x !== m);
-  if (!present(room).length) { clearTimeout(room.timer); rooms.delete(room.code); return; }
+  if (!present(room).length) { dropRoom(room); return; }
   pushRoom(room);
   if (room.state === 'playing' && room.G.phase === 'betting' && room.G.toAct === m.seat) schedule(room); // era a vez dele: age já
 }
@@ -312,9 +483,9 @@ setInterval(() => { // limpeza: sala sem ninguém conectado há 10 min, ou parad
   const now = Date.now();
   rooms.forEach(room => {
     const online = present(room).some(isOnline);
-    if (online) { room.empty = 0; if (now - room.touched > 3 * 3600e3) { clearTimeout(room.timer); rooms.delete(room.code); } return; }
+    if (online) { room.empty = 0; if (now - room.touched > 3 * 3600e3) dropRoom(room); return; }
     room.empty = room.empty || now;
-    if (now - room.empty > 10 * 60e3) { clearTimeout(room.timer); rooms.delete(room.code); }
+    if (now - room.empty > 10 * 60e3) dropRoom(room);
   });
 }, 60e3).unref();
 setInterval(() => { // presença: avisa a sala quando alguém cai ou volta
@@ -349,50 +520,76 @@ function find(code, token) {
   const m = room.members.find(x => !x.left && x.token === token);
   return { room, m };
 }
+const NEED_LOGIN = [401, { ok: false, msg: 'Entre na sua conta para jogar online.' }];
 const API = {
   create(b) {
-    const r = createRoom(b.nick);
+    const key = keyOf(b.session); if (!key) return NEED_LOGIN;
+    const r = createRoom(key);
     if (r.err) return [503, { ok: false, msg: r.err }];
     return [200, { ok: true, room: r.room.code, token: r.member.token }];
   },
-  sit(b) { // mesa de departamento: senta com quem escolheu a mesma mesa; depois de uma espera curta os bots completam
-    const id = String(b.table || '').slice(0, 80);
-    if (!id) return [400, { ok: false, msg: 'Mesa inválida.' }];
+  sit(b) { // mesa de departamento: paga o buy-in na conta e senta com quem escolheu a mesma mesa; depois de uma espera curta os bots completam
+    const key = keyOf(b.session); if (!key) return NEED_LOGIN;
+    const u = DB.users[key], id = String(b.table || '').slice(0, 80), tb = id && id !== 'free' ? ECO.Platform.table(id) : null;
+    if (!tb) return [400, { ok: false, msg: 'Mesa inválida.' }];
+    for (const r of rooms.values()) { // já está numa mesa de departamento: volta para ela (ou avisa)
+      if (!r.pub || r.state === 'closed') continue;
+      const old = r.members.find(x => x.user === key && !x.left && !x.forfeit && !x.placed);
+      if (!old) continue;
+      if (r.pub === id) return [200, { ok: true, room: r.code, token: old.token, econ: econOf(u) }];
+      return [409, { ok: false, msg: 'Você já está sentado no departamento ' + ECO.Platform.table(r.pub).name + '. Saia de lá antes.' }];
+    }
+    econOf(u);
+    if (u.profile.active) refundPub(u, 'Mesa interrompida: buy-in devolvido'); // marca de mesa que não existe mais
+    const j = eco(u, Pl => Pl.join(id)).r;
+    if (!j.ok) return [409, { ok: false, msg: j.msg, econ: econOf(u) }];
     let room = Array.from(rooms.values()).find(r => r.pub === id && r.state === 'lobby' && present(r).length < NSEATS), m;
-    if (room) m = addMember(room, b.nick);
+    if (room) m = addMember(room, key);
     else {
-      const r = createRoom(b.nick);
-      if (r.err) return [503, { ok: false, msg: r.err }];
+      const r = createRoom(key);
+      if (r.err) { refundPub(u, 'Mesa cancelada: buy-in devolvido'); return [503, { ok: false, msg: r.err, econ: econOf(u) }]; }
       room = r.room; m = r.member; room.pub = id;
-      const stack = Math.floor(Number(b.stack)), hpl = Math.floor(Number(b.hpl));
-      room.stack = stack >= 200 && stack <= 1000000 ? stack : 1000;
-      room.hpl = hpl >= 2 && hpl <= 30 ? hpl : 5;
-      room.styles = Array.isArray(b.styles) && b.styles.length === 3 && b.styles.every(s => BOT_STYLES.indexOf(s) >= 0) ? b.styles.slice() : null;
+      room.stack = tb.stack; room.hpl = tb.hpl; room.styles = tb.styles ? Array.from(tb.styles) : null; // regras da mesa vêm do servidor, não do navegador
       room.startAt = Date.now() + PUB_WAIT_MS / SPEED;
       room.timer = wait(() => startGame(room), PUB_WAIT_MS);
     }
+    u.profile.active.room = room.code; m.paid = u.profile.active.cost; saveDb();
     if (present(room).length >= NSEATS) startGame(room); else pushRoom(room);
-    return [200, { ok: true, room: room.code, token: m.token }];
+    return [200, { ok: true, room: room.code, token: m.token, econ: econOf(u) }];
   },
   join(b) {
+    const key = keyOf(b.session); if (!key) return NEED_LOGIN;
     const room = rooms.get(String(b.room || '').toUpperCase().trim());
     if (!room || room.pub) return [404, { ok: false, msg: 'Sala não encontrada. Confira o código.' }];
+    const old = room.members.find(x => x.user === key && !x.left);
+    if (old) return [200, { ok: true, room: room.code, token: old.token }]; // já estava nela: volta para o mesmo lugar
     if (room.state !== 'lobby') return [409, { ok: false, msg: 'Essa sala já está no meio de uma partida. Espere acabar e entre de novo.' }];
     if (present(room).length >= NSEATS) return [409, { ok: false, msg: 'A sala está cheia (4 lugares).' }];
-    const m = addMember(room, b.nick);
+    const m = addMember(room, key);
     pushRoom(room);
     return [200, { ok: true, room: room.code, token: m.token }];
   },
-  start(b) {
+  start(b) { // sala privada: a entrada sai da conta salário de cada um; o pote vai para quem ganhar
     const { room, m } = find(b.room, b.token);
     if (!m) return [404, { ok: false, msg: 'Sala não encontrada.' }];
     if (room.state !== 'lobby') return [409, { ok: false, msg: 'A partida já começou.' }];
     if (room.pub) return [409, { ok: false, msg: 'A mesa do departamento começa sozinha.' }];
-    if (present(room)[0] !== m) return [403, { ok: false, msg: 'Só quem criou a sala pode começar.' }];
-    if (present(room).length < 2) return [409, { ok: false, msg: 'A sala privada não tem bots: espere pelo menos mais um jogador entrar.' }];
+    const list = present(room).slice(0, NSEATS);
+    if (list[0] !== m) return [403, { ok: false, msg: 'Só quem criou a sala pode começar.' }];
+    if (list.length < 2) return [409, { ok: false, msg: 'A sala privada não tem bots: espere pelo menos mais um jogador entrar.' }];
+    const buy = ECO.PRIV_BUYINS.indexOf(Number(b.buy)) >= 0 ? Number(b.buy) : ECO.PRIV_BUYINS[1];
+    const broke = list.filter(x => { const u = DB.users[x.user]; return !u || econOf(u).gd < buy; });
+    if (broke.length) return [409, { ok: false, msg: broke.map(x => x.nick).join(', ') + (broke.length > 1 ? ' não têm ' : ' não tem ') + E.fmt(buy) + ' fichas para a entrada. Quem ficou sem fichas precisa bater o ponto ou comprar um pacote.' }];
     room.stack = [500, 1000, 2000, 5000].indexOf(Number(b.stack)) >= 0 ? Number(b.stack) : 1000;
     room.hpl = [3, 5, 8].indexOf(Number(b.hpl)) >= 0 ? Number(b.hpl) : 5;
-    room.touched = Date.now();
+    room.buy = buy; room.pot = buy * list.length; room.paidN = list.length; room.paidOut = 0; room.touched = Date.now();
+    list.forEach(x => {
+      const u = DB.users[x.user];
+      eco(u, Pl => Pl.tx('Entrada da sala privada ' + room.code, -buy));
+      u.hold = u.hold || {}; u.hold[room.code] = buy; x.paid = buy;
+      send(x, 'conta', { econ: econOf(u), fresh: [] });
+    });
+    saveDb();
     startGame(room);
     return [200, { ok: true }];
   },
@@ -405,8 +602,10 @@ const API = {
   },
   leave(b) {
     const { room, m } = find(b.room, b.token);
-    if (m) leave(room, m);
-    return [200, { ok: true }];
+    if (!m) return [200, { ok: true }];
+    leave(room, m);
+    const u = DB.users[m.user];
+    return [200, { ok: true, econ: u ? econOf(u) : null }];
   }
 };
 const POLL_MS = 25000;
@@ -443,7 +642,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return; }
   if (req.method === 'GET' && p === '/api/ping') return json(res, 200, { ok: true, app: 'poker-office', rooms: rooms.size });
   if (req.method === 'POST' && p.indexOf('/api/conta/') === 0 && Object.prototype.hasOwnProperty.call(ACCOUNT, p.slice(11))) {
-    readBody(req, PROFILE_MAX + 4096).then(b => { const r = ACCOUNT[p.slice(11)](b && typeof b === 'object' ? b : {}); json(res, r[0], r[1]); })
+    readBody(req, PROFILE_MAX + 4096).then(b => ACCOUNT[p.slice(11)](b && typeof b === 'object' ? b : {})).then(r => json(res, r[0], r[1]))
       .catch(() => json(res, 400, { ok: false, msg: 'Pedido inválido ou grande demais.' }));
     return;
   }
@@ -460,6 +659,12 @@ const server = http.createServer((req, res) => {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Não encontrado');
 });
 loadDb();
+Object.keys(DB.users).forEach(k => { // as mesas ficam só na memória: quem estava jogando quando o servidor parou recebe a entrada de volta
+  const u = DB.users[k]; if (!u.profile) return;
+  if (u.profile.active) refundPub(u, 'Mesa interrompida (servidor reiniciado): buy-in devolvido');
+  Object.keys(u.hold || {}).forEach(c => { const v = u.hold[c]; if (v > 0) eco(u, Pl => Pl.tx('Sala ' + c + ' interrompida (servidor reiniciado): entrada devolvida', v)); });
+  delete u.hold;
+});
 process.on('exit', () => { if (dbTimer) { clearTimeout(dbTimer); writeDb(); } }); // não perde o último salvamento ao fechar
 process.on('SIGINT', () => process.exit(0));
 if (require.main === module) {

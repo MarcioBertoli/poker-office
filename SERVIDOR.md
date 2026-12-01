@@ -3,8 +3,20 @@
 O `server.js` transforma um computador em servidor do Poker Office. Com ele no ar, o jogo se conecta sozinho e passa a ter:
 
 - **Departamentos online:** quem senta no mesmo departamento joga junto. Depois de 10 segundos de espera, os bots completam os lugares vagos.
-- **Login da empresa:** a tela inicial pede o nome da empresa e a senha (ou o cadastro). É esse nome que aparece na mesa e nas salas. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho.
-- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, de 2 a 4 jogadores, sem bots, com fichas que valem só para a partida.
+- **Login:** a tela inicial pede nome e senha (ou o cadastro), e também oferece entrar com Google ou Facebook. É esse nome que aparece na mesa e nas salas. Fichas, compras e conquistas ficam guardadas no servidor e voltam em qualquer aparelho. Depois de entrar, cada um entra na sua empresa pela aba **Empresas**, e o ranking mostra as empresas mais ricas no topo.
+- **Sala privada:** mesa com código de 4 caracteres, só para quem você convidar, de 2 a 4 jogadores, sem bots. Quem cria escolhe a entrada (100 a 10.000 fichas), que sai da conta salário de cada um; quem ganha leva o pote.
+
+## Fichas: uma carteira só
+
+Com conta, o saldo fica no servidor e é ele que calcula tudo, com as mesmas regras do jogo. O navegador só mostra.
+
+- **Gastam fichas:** buy-in dos departamentos (mais 10% de taxa), entrada da sala privada, Lojinha, presentes na mesa e o giro da Roleta do RH (500 fichas; na média paga menos do que cobra).
+- **Dão fichas:** bater o ponto (todo dia, mais com dias seguidos), a folha de ponto da semana, pacotes de fichas, prêmios das mesas, e metas e conquistas, que só saem jogando.
+- **Acabou?** Só batendo o ponto ou comprando um pacote. O Estágio é treino grátis contra os bots, sem prêmio, e o Bater Meta é passatempo, sem prêmio.
+- **Conta nova** começa com 10.000 fichas.
+- **Departamento:** o buy-in sai ao sentar e volta se você desistir na fila. 1º lugar leva 70% e 2º 30% do valor da mesa; sair no meio perde o buy-in.
+- **Sala privada:** com 2 jogadores, quem ganha leva o pote todo; com 3 ou 4, 70% / 30%. Quem sai no meio perde a entrada. Se faltar fichas a alguém, a partida não começa e o jogo diz quem precisa bater o ponto ou comprar.
+- **Recarregou a página no meio da mesa?** O jogo volta para ela. Se o servidor reiniciar no meio de uma partida, quem estava jogando recebe a entrada de volta.
 
 Sem o servidor no ar, a tela inicial avisa e oferece jogar sem conta, só contra os bots.
 
@@ -68,8 +80,8 @@ Salve, envie para o GitHub e o Netlify publica sozinho. A partir daí, quem abri
 ## 4. Como aparece para o jogador
 
 - **Departamentos:** escolhe o departamento e entra como sempre. Aparece uma fila de 10 segundos mostrando quem mais sentou; depois a mesa começa. O buy-in e o prêmio saem e entram na conta salário, como contra os bots. Desistir na fila devolve o buy-in.
-- **Login:** ao abrir o jogo aparece só a tela de entrar ou cadastrar a empresa. O aparelho lembra o login; para trocar de empresa, clique no nome dela no topo do lobby e em **Sair**.
-- **Sala privada:** botão **Sala privada** no topo do lobby. Cria um código e um link de convite. O jogador entra com o nome da empresa, e a partida só começa com pelo menos 2 na sala.
+- **Login:** ao abrir o jogo aparece só a tela de entrar ou cadastrar (nome e senha, Google ou Facebook). O aparelho lembra o login; para trocar de conta, clique no seu nome no topo do lobby e em **Sair**.
+- **Sala privada:** botão **Sala privada** no topo do lobby. Cria um código e um link de convite. O jogador entra com o nome da conta, e a partida só começa com pelo menos 2 na sala.
 
 ## Onde ficam os dados
 
@@ -83,7 +95,7 @@ As salas e mesas ficam só na memória. Reiniciar o servidor derruba as partidas
 
 - **Tempo:** cada jogador tem 20 segundos. Passou disso, o servidor dá check ou fold.
 - **Quem cai ou fecha a aba:** o lugar continua na mesa e dá check ou fold automático.
-- **Sair no meio:** em departamento, perde o buy-in, como contra os bots.
+- **Sair no meio:** perde o buy-in (departamento) ou a entrada (sala privada).
 - **Fim:** a mesa de departamento fecha quando sobra um jogador com fichas. A sala privada volta para a espera e quem criou pode começar outra.
 
 ## Mudar a porta ou a pasta de dados
@@ -102,7 +114,17 @@ Sobe o servidor em uma porta livre, joga uma partida inteira com três jogadores
 
 ## Limites
 
-- **Saldo confiado ao navegador:** o servidor guarda o perfil que o jogo envia. Quem souber mexer no navegador consegue alterar o próprio saldo. Para um grupo de amigos resolve; para público aberto, o saldo teria de ser calculado no servidor.
-- **Uma conta, um aparelho por vez:** se a mesma conta jogar em dois aparelhos ao mesmo tempo, vale o último que salvar.
+- **Pacotes de fichas são demonstração:** nada é cobrado, então qualquer um consegue "comprar" fichas de graça. Para vender de verdade é preciso ligar um meio de pagamento ao servidor.
+- **Jogar sem conta** (só quando o servidor está fora do ar) usa uma carteira separada, só daquele aparelho, que nunca vai para o servidor.
+- **Uma conta, um aparelho por vez:** o saldo não se perde, mas foto, tema e outras preferências ficam com o último aparelho que salvar.
 - **Sem recuperação de senha:** quem esquecer a senha precisa que você apague a conta dele em `dados/contas.json`.
 - **Sem proteção contra abuso** além de limite de salas, de tentativas de senha e de tamanho dos pedidos. O CORS é aberto de propósito, para o site conseguir falar com o servidor.
+
+## Entrar com Google ou Facebook
+
+Os botões aparecem na tela de login, mas só funcionam depois de configurados. Sem isso, eles avisam que ainda não estão ativados.
+
+- **Google:** crie um "ID do cliente OAuth" do tipo aplicativo da Web no Google Cloud Console, com o endereço do site (por exemplo `https://office-cartas.netlify.app`) em "Origens JavaScript autorizadas". Cole o ID em `const GOOGLE_CLIENT_ID = '';` no `index.html`.
+- **Facebook:** crie um app no Meta for Developers com o produto "Login do Facebook" e o domínio do site liberado. Cole o App ID em `const FACEBOOK_APP_ID = '';` no `index.html`.
+
+O servidor lê os mesmos IDs do `index.html` e confere cada entrada direto com o Google ou o Facebook, então o PC servidor precisa de internet. Depois de colar os IDs, atualize o `index.html` no PC servidor também e reinicie o `iniciar-servidor.bat`.
