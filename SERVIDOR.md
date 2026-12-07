@@ -1,5 +1,7 @@
 # Servidor online
 
+**Endereço atual do jogo:** https://poker.systemshmp3.com (Cloudflare Tunnel apontando para o PC servidor). É esse o endereço que está em `ONLINE_SERVER` no `index.html`.
+
 O `server.js` transforma um computador em servidor do Poker Office. Com ele no ar, o jogo se conecta sozinho e passa a ter:
 
 - **Departamentos online:** quem senta no mesmo departamento joga junto. Depois de 10 segundos de espera, os bots completam os lugares vagos.
@@ -74,10 +76,10 @@ O túnel rápido da Cloudflare (`cloudflared tunnel --url http://localhost:3000`
 No `index.html`, procure a linha `const ONLINE_SERVER = '';` e coloque o endereço entre as aspas, sem barra no fim:
 
 ```js
-const ONLINE_SERVER = 'https://nome-do-pc.algo.ts.net';
+const ONLINE_SERVER = 'https://poker.systemshmp3.com';
 ```
 
-Salve, envie para o GitHub e o Netlify publica sozinho. A partir daí, quem abrir o site já entra conectado ao seu PC. Se o PC estiver desligado, o jogo abre normalmente e joga contra os bots.
+Salve e atualize o `index.html` no PC servidor (e no site, se ele estiver hospedado em outro lugar). A partir daí, quem abrir o site já entra conectado ao seu PC. Se o PC estiver desligado, o jogo abre normalmente e joga contra os bots.
 
 ## 4. Como aparece para o jogador
 
@@ -129,7 +131,7 @@ Sobe o servidor em uma porta livre, joga uma partida inteira com três jogadores
 
 Os botões aparecem na tela de login, mas só funcionam depois de configurados. Sem isso, eles avisam que ainda não estão ativados.
 
-- **Google:** crie um "ID do cliente OAuth" do tipo aplicativo da Web no Google Cloud Console, com o endereço do site (por exemplo `https://office-cartas.netlify.app`) em "Origens JavaScript autorizadas". Cole o ID em `const GOOGLE_CLIENT_ID = '';` no `index.html`.
+- **Google:** crie um "ID do cliente OAuth" do tipo aplicativo da Web no Google Cloud Console, com o endereço do site (por exemplo `https://poker.systemshmp3.com`) em "Origens JavaScript autorizadas". Cole o ID em `const GOOGLE_CLIENT_ID = '';` no `index.html`.
 - **Facebook:** crie um app no Meta for Developers com o produto "Login do Facebook" e o domínio do site liberado. Cole o App ID em `const FACEBOOK_APP_ID = '';` no `index.html`.
 
 O servidor lê os mesmos IDs do `index.html` e confere cada entrada direto com o Google ou o Facebook, então o PC servidor precisa de internet. Depois de colar os IDs, atualize o `index.html` no PC servidor também e reinicie o `iniciar-servidor.bat`.
